@@ -207,3 +207,47 @@ def test_the_judge_is_shown_what_the_jobs_found() -> None:
     )
     [prompt] = prompts
     assert "'eval_split': 'split-2'" in prompt  # run B's result, not only its name
+
+
+def test_a_reply_missing_its_opening_brace_is_repaired() -> None:
+    from impetus.eval.llm.planner import _action
+
+    assert _action('tool": "check_splits", "args": {}}') == {"tool": "check_splits", "args": {}}
+    assert _action('finish": {"succeeded": true, "summary": "ok", "data": {}}}') is not None
+
+
+def test_a_task_cannot_spend_past_its_allowance() -> None:
+    def greedy(prompt: str) -> str:
+        if prompt.count("Result of run_explainer") >= 3 or "Error:" in prompt:
+            return json.dumps(
+                {
+                    "finish": {
+                        "succeeded": True,
+                        "summary": "done",
+                        "data": {"eval_split": "split-1"},
+                    }
+                }
+            )
+        return json.dumps({"tool": "run_explainer", "args": {"explainer": "A"}})
+
+    clock = ManualClock(NOW)
+    from impetus.eval.llm.planner_runs import research_tools
+
+    host = PlannerHost(
+        FakeModelClient(reply=greedy), clock, research_tools({"A": "split-1"}, {"A": 60})
+    )
+    executor = HostExecutor(host)
+    goal = Goal(
+        id=GoalId("g"),
+        objective_id=ObjectiveId("obj"),
+        target_outcome="run explainer A",
+        success_check="results",
+        required_capability="run_explainer",
+        estimated_cost=Usage(gpu_hours=3),
+    )
+    executor.dispatch(
+        goal, Allowance(goal_id=goal.id, amount=Usage(gpu_hours=3)), attempt_id(goal.id, 1)
+    )
+    executor.reports()
+    assert [c.tool for c in host.calls] == ["run_explainer"]  # the second would exceed 3 GPU hours
+    assert host.refused == [(attempt_id(goal.id, 1), "run_explainer")]
