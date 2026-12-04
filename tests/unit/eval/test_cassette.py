@@ -52,8 +52,10 @@ def test_samples_keep_the_variation_between_live_calls(tmp_path: Path) -> None:
         "first",
         "second",
     ]
-    with pytest.raises(ValueError, match="in order"):
-        cassette.put("k", 3, {})
+    cassette.put("k", 2, {"late": True})  # first reached in a later sample
+    assert (cassette.get("k", 0), cassette.get("k", 2)) == (None, {"late": True})
+    with pytest.raises(ValueError, match="already recorded"):
+        cassette.put("k", 2, {})
 
 
 def test_recording_needs_a_live_client(tmp_path: Path) -> None:

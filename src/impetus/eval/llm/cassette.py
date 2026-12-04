@@ -63,12 +63,13 @@ class Cassette:
         return samples[sample] if sample < len(samples) else None
 
     def put(self, key: str, sample: int, value: Any) -> None:
+        """Record sample ``sample`` for ``key``. Samples may be recorded out of
+        order (a prompt first reached in sample 2, say); gaps are kept as null."""
         samples = self.entries.setdefault(key, [])
-        if sample != len(samples):
-            raise ValueError(
-                f"samples are recorded in order; expected {len(samples)}, got {sample}"
-            )
-        samples.append(value)
+        samples.extend([None] * (sample + 1 - len(samples)))
+        if samples[sample] is not None:
+            raise ValueError(f"sample {sample} is already recorded for this prompt")
+        samples[sample] = value
         self.changed = True
 
 
