@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from impetus.arbiter.admission import admit
 from impetus.arbiter.candidates import Waiting, gather
-from impetus.arbiter.ranking import Assessed, Ranker, RuleRanker, compare
+from impetus.arbiter.ranking import Assessed, Ranker, RuleRanker
 from impetus.arbiter.switching import Switch, SwitchingPolicy
 from impetus.arbiter.urgency import Threat, UrgencyEstimator
 from impetus.core.ids import DecisionId, GoalId, ObjectiveId, new_decision_id, new_goal_id
@@ -196,7 +196,7 @@ class RuleArbiter:
                     reason = choice.switch.reason
                 else:
                     assert leader is not None
-                    reason = f"ranked lower: {compare(leader, a)}"
+                    reason = f"ranked lower: {self._ranker.explain(leader, a)}"
                 alternatives.append(Alternative(subject=subject, selected=False, reason=reason))
         alternatives.extend(
             Alternative(subject=w.goal.id, selected=False, reason=w.reason, eligible=False)

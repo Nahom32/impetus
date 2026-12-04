@@ -121,12 +121,70 @@ def compare(better: Assessed, worse: Assessed) -> str:
 
 @runtime_checkable
 class Ranker(Protocol):
-    """Orders admitted work best first. Swap in an LLM or knowledge-graph scorer
-    by implementing this; the rest of the arbiter is unchanged."""
+    """Orders admitted work best first, and says why one item ranks below another.
+
+    Swap in an LLM or knowledge-graph scorer by implementing this (or by giving a
+    ``Scorer`` to ``ScoreRanker``); the rest of the arbiter is unchanged.
+    """
 
     def rank(self, assessed: Sequence[Assessed]) -> list[Assessed]: ...
 
+    def explain(self, better: Assessed, worse: Assessed) -> str: ...
+
 
 class RuleRanker:
+    """The explicit tiers above."""
+
     def rank(self, assessed: Sequence[Assessed]) -> list[Assessed]:
         return sorted(assessed, key=lambda a: rank_of(a).key())
+
+    def explain(self, better: Assessed, worse: Assessed) -> str:
+        return compare(better, worse)
+
+
+@dataclass(frozen=True, slots=True)
+class Score:
+    value: float
+    """Higher ranks first."""
+    reason: str
+
+
+@runtime_checkable
+class Scorer(Protocol):
+    """Judges how valuable work is, e.g. an LLM reading the evidence, or a
+    knowledge graph counting the deliverables a goal unblocks."""
+
+    @property
+    def name(self) -> str: ...
+
+    def score(self, assessed: Assessed) -> Score: ...
+
+
+class ScoreRanker:
+    """Ranks by an external score, within the user's priorities.
+
+    The objective's priority still comes first, since it is the user's explicit
+    instruction and a learned score must not override it. Within a priority,
+    higher scores rank first, and the rule tiers break ties.
+    """
+
+    def __init__(self, scorer: Scorer) -> None:
+        self._scorer = scorer
+
+    def rank(self, assessed: Sequence[Assessed]) -> list[Assessed]:
+        scores = {id(a): self._scorer.score(a).value for a in assessed}
+        return sorted(
+            assessed,
+            key=lambda a: (-a.candidate.objective.priority, -scores[id(a)], rank_of(a).key()),
+        )
+
+    def explain(self, better: Assessed, worse: Assessed) -> str:
+        if better.candidate.objective.priority != worse.candidate.objective.priority:
+            return compare(better, worse)
+        b, w = self._scorer.score(better), self._scorer.score(worse)
+        if b.value == w.value:
+            return compare(better, worse)
+        return (
+            f"{self._scorer.name} scored it {w.value:.2f} against {b.value:.2f}"
+            f" for {better.candidate.outcome!r} ({b.reason})"
+        )
