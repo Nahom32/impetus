@@ -11,10 +11,17 @@ from dataclasses import dataclass, field, replace
 
 from impetus.core.clock import SystemClock
 from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId, ObjectiveId
-from impetus.core.protocols import Clock, ConflictError, StoreError
+from impetus.core.protocols import Clock, StoreError
 from impetus.core.records import Decision, DispatchRequest, Event, Goal, Objective
 from impetus.core.snapshot import Snapshot
-from impetus.store.base import check_goal_write, check_new_dispatch
+from impetus.store.base import (
+    check_decision_references,
+    check_dispatch_references,
+    check_goal_references,
+    check_goal_transition,
+    check_goal_uniqueness,
+    check_new_dispatch,
+)
 
 
 @dataclass(slots=True)
@@ -69,21 +76,25 @@ class MemoryUnitOfWork:
 
     def save_goal(self, goal: Goal) -> None:
         state = self._live()
-        check_goal_write(
-            state.goals.get(goal.id), goal, objectives=state.objectives, goals=state.goals
-        )
+        check_goal_transition(state.goals.get(goal.id), goal)
+        check_goal_references(goal, objectives=state.objectives, goals=state.goals)
+        check_goal_uniqueness(goal, goals=state.goals)
         state.goals[goal.id] = goal
 
     def record_decision(self, decision: Decision) -> None:
         state = self._live()
-        if decision.id in state.decisions:
-            raise ConflictError(f"decision {decision.id} already recorded")
+        check_decision_references(
+            decision,
+            decisions=state.decisions,
+            goals=state.goals,
+            objectives=state.objectives,
+        )
         state.decisions[decision.id] = decision
 
     def enqueue_dispatch(self, request: DispatchRequest) -> None:
         state = self._live()
-        existing = state.dispatches.get(request.attempt_id)
-        check_new_dispatch(request, existing=existing, goals=state.goals)
+        check_new_dispatch(request, existing=state.dispatches.get(request.attempt_id))
+        check_dispatch_references(request, goals=state.goals, decisions=state.decisions)
         state.dispatches[request.attempt_id] = request
 
     def mark_dispatched(self, attempt_id: AttemptId) -> DispatchRequest:
@@ -118,15 +129,19 @@ class MemoryGoalStore:
             uow.close()
             self._in_transaction = False
 
+    def _committed(self) -> _State:
+        if self._in_transaction:
+            raise StoreError("read through the open unit of work instead")
+        return self._state
+
     def snapshot(self) -> Snapshot:
-        return self._state.snapshot(self._clock)
+        return self._committed().snapshot(self._clock)
 
     def pending_dispatches(self) -> Sequence[DispatchRequest]:
-        pending = (r for r in self._state.dispatches.values() if r.is_pending)
-        return sorted(pending, key=lambda r: r.requested_at)
+        return [r for r in self._committed().dispatches.values() if r.is_pending]
 
     def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None:
-        return self._state.dispatches.get(attempt_id)
+        return self._committed().dispatches.get(attempt_id)
 
     def decisions(self) -> Sequence[Decision]:
-        return list(self._state.decisions.values())
+        return list(self._committed().decisions.values())
