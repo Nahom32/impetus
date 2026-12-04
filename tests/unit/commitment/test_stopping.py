@@ -87,6 +87,22 @@ def test_goal_fails_after_its_last_attempt(store: GoalStore) -> None:
     assert closed.closure_note == "3 attempt(s) did not pass; the last failed"
 
 
+def test_goal_woken_by_its_last_failed_job_fails_too(store: GoalStore) -> None:
+    # A goal whose job ran in the background is woken back to Ready when it
+    # finishes; its last failed attempt must close it, not start a fourth.
+    seed(store, goal("a", GoalState.READY, attempts=3), reserved=Usage())
+    report(store, A, 3, OutcomeStatus.FAILED)
+    assert review(store) == [Transition(A, GoalState.READY, GoalState.CLOSED)]
+    assert store.snapshot().goal(A).closure_reason is ClosureReason.FAILED
+
+
+def test_goal_woken_by_a_failed_job_with_attempts_left_stays_ready(store: GoalStore) -> None:
+    seed(store, goal("a", GoalState.READY, attempts=1), reserved=Usage())
+    report(store, A, 1, OutcomeStatus.FAILED)
+    assert review(store) == []
+    assert store.snapshot().goal(A).state is GoalState.READY
+
+
 @dataclass
 class NeedsArtifact:
     def passed(self, goal: Goal, latest: Outcome | None, snapshot: Snapshot) -> bool:
@@ -157,6 +173,27 @@ def test_partial_delivery_closes_goals_and_records_what_is_unresolved(store: Goa
     assert conclusion.unresolved == (
         "rerun explainer C: over budget",
         "add a fourth explainer: over budget",
+    )
+
+
+def test_partial_delivery_records_the_goals_that_failed(store: GoalStore) -> None:
+    failed = goal(
+        "b",
+        GoalState.CLOSED,
+        target_outcome="diagnose the problem",
+        closure_reason=ClosureReason.FAILED,
+        closure_note="3 attempt(s) did not pass; the last failed",
+    )
+    seed(store, goal("a", GoalState.SATISFIED), failed, reserved=Usage())
+    partial = decision(DecisionAction.DELIVER_PARTIAL, None, rationale="a goal failed")
+    with store.transaction() as uow:
+        CommitmentManager().apply(uow, partial)
+
+    conclusion = store.snapshot().objective(OBJ).conclusion
+    assert conclusion is not None
+    assert conclusion.kind is ConclusionKind.PARTIAL
+    assert conclusion.unresolved == (
+        "diagnose the problem: failed (3 attempt(s) did not pass; the last failed)",
     )
 
 

@@ -6,7 +6,7 @@ import pytest
 from impetus.arbiter.policy import RuleArbiter
 from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.ids import DecisionId, EventId, GoalId, JobId, ObjectiveId
-from impetus.core.lifecycle import GoalState
+from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.protocols import Arbiter
 from impetus.core.records import (
     Conclusion,
@@ -233,6 +233,25 @@ def test_delivers_when_every_goal_is_finished() -> None:
     )
     assert decision.action is DecisionAction.DELIVER
     assert decision.objective_id == OBJ
+
+
+def test_a_failed_goal_makes_the_delivery_partial() -> None:
+    failed = goal(
+        "b",
+        GoalState.CLOSED,
+        target_outcome="diagnose the problem",
+        closure_reason=ClosureReason.FAILED,
+    )
+    decision = decide(snapshot(goal("a", GoalState.SATISFIED), failed, objectives=(obj(),)))
+    assert decision.action is DecisionAction.DELIVER_PARTIAL
+    assert decision.objective_id == OBJ
+    assert "'diagnose the problem' failed" in decision.rationale
+
+
+def test_a_goal_closed_for_another_reason_does_not() -> None:
+    cancelled = goal("b", GoalState.CLOSED, closure_reason=ClosureReason.CANCELLED)
+    decision = decide(snapshot(goal("a", GoalState.SATISFIED), cancelled, objectives=(obj(),)))
+    assert decision.action is DecisionAction.DELIVER
 
 
 def test_work_that_can_never_run_here_does_not_hold_back_partial_delivery() -> None:

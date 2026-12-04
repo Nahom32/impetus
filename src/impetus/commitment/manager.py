@@ -79,22 +79,22 @@ class CommitmentManager:
         session = Session(uow)
         active = uow.snapshot().active_goal
         if active is not None:
-            self._settle_active(session, active)
+            self._settle(session, active)
         for goal in uow.snapshot().goals.values():
             if goal.state is GoalState.READY and goal.attempts:
-                self._settle_woken(session, goal)
+                self._settle(session, goal)
         expire_overdue(session, now)
         resume_dependents(session)
         return session.transitions
 
-    def _settle_woken(self, session: Session, goal: Goal) -> None:
-        """A goal woken by its job finishing may already be done: settle it now,
-        so it is not mistaken for work still to do."""
-        latest = latest_final(session, goal)
-        if latest is not None and self._completion.passed(goal, latest, session.uow.snapshot()):
-            session.finish(goal, GoalState.SATISFIED)
+    def _settle(self, session: Session, goal: Goal) -> None:
+        """Settle a goal whose latest attempt has finished: Satisfied if it passed,
+        Closed as failed if it did not and its attempts are used up.
 
-    def _settle_active(self, session: Session, goal: Goal) -> None:
+        This covers the active goal and a goal woken back to Ready by its job
+        finishing, so a goal whose jobs run in the background is not retried past
+        ``max_attempts``, nor mistaken for work still to do once it is done.
+        """
         latest = latest_final(session, goal)
         if latest is None:
             return
@@ -233,7 +233,8 @@ class CommitmentManager:
 
 
 def _deliver_partially(session: Session, decision: Decision, proposals: Sequence[Proposal]) -> None:
-    """Close the objective's open goals and record what was left unresolved."""
+    """Close the objective's open goals and record what was left unresolved: the
+    paths the budget could not cover, and the goals that failed."""
     assert decision.objective_id is not None
     outcomes = {p.dedup_key: p.target_outcome for p in proposals}
     snapshot = session.uow.snapshot()
@@ -246,6 +247,9 @@ def _deliver_partially(session: Session, decision: Decision, proposals: Sequence
             continue
         outcome = goal.target_outcome if goal else outcomes.get(DedupKey(alternative.subject))
         unresolved[alternative.subject] = f"{outcome or alternative.subject}: {alternative.reason}"
+    for goal in snapshot.goals_for(decision.objective_id):
+        if goal.closure_reason is ClosureReason.FAILED:
+            unresolved.setdefault(goal.id, f"{goal.target_outcome}: failed ({goal.closure_note})")
     close_open_goals(
         session,
         decision.objective_id,
