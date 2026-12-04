@@ -100,6 +100,8 @@ class SimulatedExecutor:
         self._jobs: dict[AttemptId, _Job] = {}
         self._queue: list[tuple[datetime, int, Report]] = []
         self._order = 0
+        self.cancelled: list[AttemptId] = []
+        """Attempts whose jobs were stopped before they finished."""
         self.started: list[AttemptId] = []
         """Attempts in the order their jobs started; a repeat would be a duplicate execution."""
 
@@ -162,6 +164,37 @@ class SimulatedExecutor:
         )
         self._jobs[attempt_id] = _Job(record, finishes_at, final)
         self.started.append(attempt_id)
+
+    def cancel(self, attempt_id: AttemptId, reason: str) -> bool:
+        """Stop a running job now: it reports ``cancelled`` with the share of its
+        cost used so far, and nothing after that."""
+        job = self._jobs.get(attempt_id)
+        now = self._clock.now()
+        if job is None or now >= job.finishes_at:
+            return False
+        started, total = job.record.submitted_at, job.finishes_at - job.record.submitted_at
+        fraction = (now - started) / total if total else 1.0
+        self._queue = [
+            q for q in self._queue if q[2].outcome.attempt_id != attempt_id or q[0] <= now
+        ]
+        heapq.heapify(self._queue)
+        outcome = job.final.outcome
+        cancelled = Report(
+            outcome=replace(
+                outcome,
+                status=OutcomeStatus.CANCELLED,
+                evidence=(),
+                artifacts=(),
+                usage=_scaled(outcome.usage, fraction),
+            ),
+            reported_at=now,
+            report_id=f"{outcome.job_id}/cancelled",
+            sequence=job.final.sequence,
+        )
+        self._schedule(cancelled)
+        job.final, job.finishes_at = cancelled, now
+        self.cancelled.append(attempt_id)
+        return True
 
     def job(self, attempt_id: AttemptId) -> JobRecord | None:
         job = self._jobs.get(attempt_id)

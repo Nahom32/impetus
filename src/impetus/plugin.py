@@ -41,7 +41,7 @@ from impetus.events.sources.cancellation import Cancellation
 from impetus.events.sources.observation import Observation
 from impetus.events.sources.timer import Timer
 from impetus.events.sources.user import UserRequest
-from impetus.execution.executor import Executor, JobRecord, JobStatus, Report
+from impetus.execution.executor import Cancellable, Executor, JobRecord, JobStatus, Report
 from impetus.execution.host import Brief, Host, HostExecutor, HostJob
 from impetus.runtime.domain import DomainPack
 from impetus.runtime.providers import ModelRefusedError, ModelSettings
@@ -54,6 +54,7 @@ __all__ = [
     "Brief",
     "Budget",
     "Callback",
+    "Cancellable",
     "Cancellation",
     "CapabilityKind",
     "Clock",

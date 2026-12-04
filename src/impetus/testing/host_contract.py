@@ -139,3 +139,31 @@ class HostContract:
         assert record.final is not None
         assert record.final.outcome.is_final
         assert record.final.outcome.attempt_id == attempt
+
+    def test_cancelling_is_idempotent_and_finished_jobs_stay_finished(self) -> None:
+        """Only for hosts that offer ``cancel``; others are skipped."""
+        _, host, executor, attempt, goal = self._start()
+        if not executor.cancellable:
+            import pytest
+
+            pytest.skip("this host does not offer cancel")
+        allowance = Allowance(goal_id=goal.id, amount=COST)
+        executor.dispatch(goal, allowance, attempt)
+        assert executor.cancel(attempt, "no longer needed")
+        assert not executor.cancel(attempt, "again"), "cancelling twice changes nothing"
+        record = executor.job(attempt)
+        assert record is not None
+        assert record.final is not None
+        assert record.final.outcome.status.value == "cancelled"
+        finals = [r for r in executor.reports() if r.outcome.is_final]
+        assert len(finals) == 1, "a cancelled job reports one final outcome"
+
+        done = attempt_id(goal.id, 2)
+        executor.dispatch(goal, allowance, done)
+        self.finish_job(host, done, COST)
+        list(executor.reports())
+        assert not executor.cancel(done, "too late")
+        finished = executor.job(done)
+        assert finished is not None
+        assert finished.final is not None
+        assert finished.final.outcome.status.value == "succeeded", "a finished job stays finished"

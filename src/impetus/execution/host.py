@@ -100,11 +100,23 @@ class Host(Protocol):
 
 
 class HostExecutor:
-    """Adapts a ``Host`` to the ``Executor`` interface."""
+    """Adapts a ``Host`` to the ``Executor`` interface.
+
+    A host may also offer ``cancel(attempt_id, reason) -> bool``; that is
+    checked when the executor is made, and ``cancellable`` says whether it can.
+    """
 
     def __init__(self, host: Host, *, name: str = "host") -> None:
         self._host = host
         self.name = name
+        cancel = getattr(host, "cancel", None)
+        self._cancel = cancel if callable(cancel) else None
+        self.cancellable = self._cancel is not None
+
+    def cancel(self, attempt_id: AttemptId, reason: str) -> bool:
+        if self._cancel is None:
+            return False
+        return bool(self._cancel(attempt_id, reason))
 
     def dispatch(self, goal: Goal, allowance: Allowance, attempt_id: AttemptId) -> None:
         if allowance.goal_id != goal.id:
@@ -181,6 +193,13 @@ class StubHost:
     def updates(self) -> Sequence[HostJob]:
         changed, self._changed = self._changed, []
         return changed
+
+    def cancel(self, attempt_id: AttemptId, reason: str) -> bool:
+        job = self._jobs.get(attempt_id)
+        if job is None or job.status.is_finished:
+            return False
+        self._update(attempt_id, JobStatus.CANCELLED, usage=None, summary=f"cancelled: {reason}")
+        return True
 
     def start(self, attempt_id: AttemptId, *, usage: Usage | None = None) -> HostJob:
         return self._update(attempt_id, JobStatus.RUNNING, usage=usage)

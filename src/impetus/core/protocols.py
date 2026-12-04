@@ -14,6 +14,7 @@ from typing import Protocol, runtime_checkable
 from impetus.core.budget import Allowance, Usage
 from impetus.core.ids import AttemptId, EventId, GoalId, SnapshotId
 from impetus.core.records import (
+    CancelRequest,
     Capability,
     Decision,
     DispatchRequest,
@@ -228,6 +229,15 @@ class UnitOfWork(Protocol):
         """Record that the executor accepted a request; returns the updated request."""
         ...
 
+    def enqueue_cancel(self, request: CancelRequest) -> bool:
+        """Persist a request to stop an attempt. Returns False, writing nothing,
+        if the attempt's cancellation was already requested."""
+        ...
+
+    def mark_cancel_sent(self, attempt_id: AttemptId) -> CancelRequest:
+        """Record that a cancellation was sent; returns the updated request."""
+        ...
+
 
 @runtime_checkable
 class GoalStore(Protocol):
@@ -250,6 +260,12 @@ class GoalStore(Protocol):
         ...
 
     def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None: ...
+
+    def pending_cancels(self) -> Sequence[CancelRequest]:
+        """Cancellations not yet sent to the executor, oldest first."""
+        ...
+
+    def cancel_request(self, attempt_id: AttemptId) -> CancelRequest | None: ...
 
     def has_event(self, event_id: EventId) -> bool:
         """Whether an event with this ID has been recorded (and committed)."""

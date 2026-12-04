@@ -88,7 +88,16 @@ What impetus relies on:
   so far and a revision number that increases with every change. A finished
   job reports exactly one final status.
 - **Cancelling is idempotent.** Cancelling twice is harmless; a job that
-  already finished stays finished.
+  already finished stays finished. A cancelled job still reports one final
+  `cancelled` outcome with what it used, so its cost is settled.
+
+Cancellation is optional. When impetus closes a goal (cancelled, expired,
+failed, or delivered partially) it writes a cancel request for each of the
+goal's unfinished attempts in the same transaction, and sends them after
+commit, like dispatch requests. A request that was never sent is withdrawn
+instead. A host without `cancel` (or an executor that is not `Cancellable`)
+simply has its jobs left to finish; their late reports settle the cost without
+reopening the goal.
 
 `impetus.testing.host_contract` checks all of this. Run it against your host
 in your own test suite:

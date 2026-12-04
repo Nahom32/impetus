@@ -19,6 +19,7 @@ from impetus.core.lifecycle import ClosureReason, GoalState, LifecycleError
 from impetus.core.protocols import ConflictError, GoalStore, StoreError, UnitOfWork
 from impetus.core.records import (
     Alternative,
+    CancelRequest,
     Checkpoint,
     Decision,
     DecisionAction,
@@ -581,3 +582,56 @@ def test_new_dispatch_must_be_unsent(store: GoalStore) -> None:
     )
     with pytest.raises(StoreError, match="sent"), store.transaction() as uow:
         uow.enqueue_dispatch(already_sent)
+
+
+# ------------------------------------------------------------- cancellations
+
+
+def cancel(attempt: str = "a/attempt-1", goal_id: GoalId = A) -> CancelRequest:
+    return CancelRequest(
+        attempt_id=AttemptId(attempt),
+        goal_id=goal_id,
+        reason="cancelled: not needed",
+        requested_at=NOW,
+    )
+
+
+def test_cancel_requests_are_durable_and_requested_once(
+    store: GoalStore, clock: ManualClock
+) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        assert uow.enqueue_cancel(cancel())
+        assert not uow.enqueue_cancel(cancel())  # already requested
+        assert uow.enqueue_cancel(cancel("a/attempt-2"))
+    assert [r.attempt_id for r in store.pending_cancels()] == ["a/attempt-1", "a/attempt-2"]
+    assert store.cancel_request(AttemptId("a/attempt-1")) == cancel()
+    assert store.cancel_request(AttemptId("a/attempt-9")) is None
+
+    clock.advance(timedelta(minutes=1))
+    with store.transaction() as uow:
+        sent = uow.mark_cancel_sent(AttemptId("a/attempt-1"))
+        assert sent.sent_at == clock.now()
+        assert uow.mark_cancel_sent(AttemptId("a/attempt-1")) == sent  # idempotent
+    assert [r.attempt_id for r in store.pending_cancels()] == ["a/attempt-2"]
+
+
+def test_a_cancel_request_rolls_back_with_its_transaction(store: GoalStore) -> None:
+    seeded(store, "a")
+
+    def request_then_fail() -> None:
+        with store.transaction() as uow:
+            uow.enqueue_cancel(cancel())
+            raise RuntimeError("crash before commit")
+
+    with pytest.raises(RuntimeError):
+        request_then_fail()
+    assert store.pending_cancels() == []
+
+
+def test_cancel_requests_must_name_a_known_goal(store: GoalStore) -> None:
+    seeded(store)
+    with pytest.raises(StoreError), store.transaction() as uow:
+        uow.enqueue_cancel(cancel(goal_id=GoalId("ghost")))
+    with pytest.raises(StoreError, match="no cancellation"), store.transaction() as uow:
+        uow.mark_cancel_sent(AttemptId("a/attempt-1"))
