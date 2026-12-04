@@ -1,0 +1,78 @@
+"""The registry of skills the agent can use.
+
+``SkillRegistry`` satisfies ``core.CapabilityRegistry``: other modules see
+read-only ``Capability`` views, while the registry keeps the full skills.
+"""
+
+from collections.abc import Iterable, Iterator, Sequence
+
+from impetus.capabilities.skill import Skill
+from impetus.core.records import Capability
+
+
+class DuplicateSkillError(ValueError):
+    """A skill with this name is already registered."""
+
+
+class UnknownSkillError(LookupError):
+    """No skill with this name is registered."""
+
+
+class SkillRegistry:
+    def __init__(self, skills: Iterable[Skill] = ()) -> None:
+        self._skills: dict[str, Skill] = {}
+        self.register_all(skills)
+
+    # ---------------------------------------------------------- registration
+
+    def register(self, skill: Skill, *, replace: bool = False) -> None:
+        """Add a skill. Raises ``DuplicateSkillError`` if the name is taken,
+        unless ``replace`` is set (e.g. to install a new version)."""
+        if not replace and skill.name in self._skills:
+            raise DuplicateSkillError(f"skill {skill.name} is already registered")
+        self._skills[skill.name] = skill
+
+    def register_all(self, skills: Iterable[Skill]) -> None:
+        """Add several skills, all or none."""
+        batch = list(skills)
+        names = [s.name for s in batch]
+        if repeated := sorted({n for n in names if names.count(n) > 1}):
+            raise DuplicateSkillError(f"skills {repeated} appear more than once")
+        if taken := sorted(n for n in names if n in self._skills):
+            raise DuplicateSkillError(f"skills {taken} are already registered")
+        for skill in batch:
+            self._skills[skill.name] = skill
+
+    def unregister(self, name: str) -> Skill:
+        try:
+            return self._skills.pop(name)
+        except KeyError:
+            raise UnknownSkillError(f"no skill named {name}") from None
+
+    # ---------------------------------------------------------------- lookup
+
+    def skill(self, name: str) -> Skill | None:
+        return self._skills.get(name)
+
+    def require(self, name: str) -> Skill:
+        skill = self._skills.get(name)
+        if skill is None:
+            raise UnknownSkillError(f"no skill named {name}")
+        return skill
+
+    def get(self, name: str) -> Capability | None:
+        skill = self._skills.get(name)
+        return None if skill is None else skill.capability
+
+    def available(self) -> Sequence[Capability]:
+        """Every registered capability, by name."""
+        return [skill.capability for skill in self]
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._skills
+
+    def __len__(self) -> int:
+        return len(self._skills)
+
+    def __iter__(self) -> Iterator[Skill]:
+        return iter(sorted(self._skills.values(), key=lambda s: s.name))
