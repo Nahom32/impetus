@@ -518,11 +518,16 @@ class Alternative:
     """A goal or proposal the arbiter considered, and why it was or wasn't chosen."""
 
     subject: GoalId | DedupKey
+    """A goal's ID, or a not-yet-adopted proposal's dedup key."""
     selected: bool
     reason: str
+    eligible: bool = True
+    """Whether it passed admission; an eligible alternative was ranked lower."""
 
     def __post_init__(self) -> None:
         _require_text("reason", self.reason)
+        if self.selected and not self.eligible:
+            raise ValueError("an excluded alternative cannot be selected")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

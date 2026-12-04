@@ -350,3 +350,8 @@ def test_interpretation_confidence() -> None:
 def test_interpretation_needs_name_and_version() -> None:
     with pytest.raises(ValueError, match="version"):
         Interpretation(interpreter="rules", version="")
+
+
+def test_excluded_alternative_cannot_be_selected() -> None:
+    with pytest.raises(ValueError, match="excluded alternative"):
+        Alternative(subject=GoalId("g"), selected=True, reason="best", eligible=False)

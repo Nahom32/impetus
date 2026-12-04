@@ -116,8 +116,15 @@ def test_unknown_wake_condition() -> None:
 def test_budgets_and_alternatives() -> None:
     budgets = {ObjectiveId("o"): Budget(limit=Usage(usd=1))}
     assert codec.decode_budgets(roundtrip_json(codec.encode_budgets(budgets))) == budgets
-    alt = Alternative(subject=DedupKey("dk_1"), selected=False, reason="out of budget")
+    alt = Alternative(
+        subject=DedupKey("dk_1"), selected=False, reason="out of budget", eligible=False
+    )
     assert codec.decode_alternative(roundtrip_json(codec.encode_alternative(alt))) == alt
+
+
+def test_alternatives_recorded_before_eligibility_default_to_eligible() -> None:
+    old = {"subject": "dk_1", "selected": False, "reason": "ranked lower"}
+    assert codec.decode_alternative(old).eligible
 
 
 def test_non_json_data_refused() -> None:

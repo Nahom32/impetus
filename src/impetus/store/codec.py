@@ -294,9 +294,15 @@ def encode_alternative(alternative: Alternative) -> JSON:
         "subject": alternative.subject,
         "selected": alternative.selected,
         "reason": alternative.reason,
+        "eligible": alternative.eligible,
     }
 
 
 def decode_alternative(data: JSON) -> Alternative:
     subject = cast(GoalId | DedupKey, data["subject"])
-    return Alternative(subject=subject, selected=data["selected"], reason=data["reason"])
+    return Alternative(
+        subject=subject,
+        selected=data["selected"],
+        reason=data["reason"],
+        eligible=data.get("eligible", True),
+    )
