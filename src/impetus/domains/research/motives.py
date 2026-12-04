@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from impetus.core.ids import ObjectiveId
-from impetus.core.lifecycle import GoalState
+from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.records import (
     Event,
     EventKind,
@@ -58,9 +58,17 @@ def results(
 
 
 def _known(snapshot: Snapshot, objective_id: ObjectiveId, outcome: str) -> bool:
-    """Whether a goal for ``outcome`` exists and was not closed."""
+    """Whether ``outcome`` is planned, done, or has failed: a goal for it exists
+    that was not closed, or was closed as failed.
+
+    A goal closes as failed only after its attempts run out, so proposing the
+    same outcome again would repeat the failure until the budget runs out. A
+    goal closed for another reason (cancelled, expired, delivered partially)
+    may be proposed again.
+    """
     return any(
-        g.target_outcome == outcome and g.state is not GoalState.CLOSED
+        g.target_outcome == outcome
+        and (g.state is not GoalState.CLOSED or g.closure_reason is ClosureReason.FAILED)
         for g in snapshot.goals_for(objective_id)
     )
 

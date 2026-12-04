@@ -40,7 +40,8 @@ class ClosureReason(StrEnum):
     FAILED = "failed"
     """An unrecoverable failure; no remaining path can satisfy the goal."""
     PARTIAL_DELIVERY = "partial_delivery"
-    """Every remaining path exceeds the budget; the useful partial result was delivered."""
+    """Every remaining path exceeds the budget, or a goal failed; the useful partial result
+    was delivered."""
 
 
 OPEN_STATES: Final = frozenset(

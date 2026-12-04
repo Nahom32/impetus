@@ -1,5 +1,5 @@
 from impetus.core.budget import Usage
-from impetus.core.lifecycle import GoalState
+from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.records import OutcomeStatus
 from impetus.domains.research.motives import (
     ComparisonProgress,
@@ -43,6 +43,24 @@ def test_a_request_plans_a_run_per_requested_explainer() -> None:
 def test_runs_already_planned_are_not_proposed_again() -> None:
     proposals = PlanComparison(SETTINGS).propose(requested(), state(run("A", GoalState.READY)))
     assert [p.target_outcome for p in proposals] == ["run explainer B", "run explainer C"]
+
+
+def test_a_run_that_failed_is_not_proposed_again() -> None:
+    failed = run("A", GoalState.CLOSED, closure_reason=ClosureReason.FAILED)
+    proposals = PlanComparison(SETTINGS).propose(requested(), state(failed))
+    assert [p.target_outcome for p in proposals] == ["run explainer B", "run explainer C"]
+    found = observed("explainer A looks promising", explainer="A")
+    assert ExplainerDiscovery(SETTINGS).propose(found, state(failed)) == []
+
+
+def test_a_run_closed_for_another_reason_can_be_proposed_again() -> None:
+    cancelled = run("A", GoalState.CLOSED, closure_reason=ClosureReason.CANCELLED)
+    proposals = PlanComparison(SETTINGS).propose(requested(), state(cancelled))
+    assert [p.target_outcome for p in proposals] == [
+        "run explainer A",
+        "run explainer B",
+        "run explainer C",
+    ]
 
 
 # ----------------------------------------------------------------- progress
@@ -160,6 +178,19 @@ def test_an_outstanding_rerun_is_raised_again_on_later_outcomes() -> None:
         == []
     )
     assert CorrectiveRerun(SETTINGS).propose(finished("ghost"), snap) == []
+
+
+def test_a_rerun_that_failed_is_not_raised_again() -> None:
+    verdict = result("B", "split-1", rerun="B")
+    reconcile = goal("reconcile", GoalState.SATISFIED, evidence=(verdict,))
+    failed = goal(
+        "rerun_B",
+        GoalState.CLOSED,
+        target_outcome="rerun explainer B on split-1",
+        closure_reason=ClosureReason.FAILED,
+    )
+    snap = state(reconcile, failed, run("C", GoalState.SATISFIED, C1))
+    assert CorrectiveRerun(SETTINGS).propose(finished("run_C", C1), snap) == []
 
 
 def test_an_explainer_read_from_free_text_is_proposed_too() -> None:

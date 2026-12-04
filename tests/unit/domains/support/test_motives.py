@@ -1,5 +1,5 @@
 from impetus.core.budget import Usage
-from impetus.core.lifecycle import GoalState
+from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.records import OutcomeStatus
 from impetus.domains.support.motives import (
     DiagnoseFromLogs,
@@ -16,6 +16,7 @@ from impetus.domains.support.settings import (
     RESOLUTION,
     SEARCH,
 )
+from tests.factories import goal
 from tests.unit.domains.support.helpers import (
     SETTINGS,
     finished,
@@ -89,6 +90,14 @@ def test_an_inconclusive_diagnosis_keeps_proposing_a_reproduction() -> None:
     )
     assert ResolveTicket(SETTINGS).propose(finished("d", UNCLEAR), planned) == []
     assert ResolveTicket(SETTINGS).propose(finished("d", status=OutcomeStatus.PROGRESS), snap) == []
+
+
+def test_a_reproduction_that_failed_is_not_proposed_again() -> None:
+    failed = goal(
+        "r", GoalState.CLOSED, target_outcome=REPRODUCE, closure_reason=ClosureReason.FAILED
+    )
+    snap = state(work("d", DIAGNOSE, GoalState.SATISFIED, UNCLEAR), failed)
+    assert ResolveTicket(SETTINGS).propose(finished("r"), snap) == []
 
 
 def test_a_reproduction_that_finds_the_fix_resolves_too() -> None:

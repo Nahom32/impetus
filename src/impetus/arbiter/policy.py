@@ -8,7 +8,8 @@ proposal, admits those that may run, ranks them, and then:
 - with nothing active, starts the best-ranked work (DISPATCH);
 - with nothing admissible, applies the stopping rule: WAIT while a job or wake
   condition can still enable progress; DELIVER_PARTIAL when every remaining path
-  exceeds the budget; DELIVER when all of the objective's goals are done.
+  exceeds the budget, or when a goal failed and nothing else can run; DELIVER
+  when all of the objective's goals are done.
 
 With a ``delivery`` check, an objective whose own checks pass is delivered
 before anything else is considered for it, so optional extras never hold up
@@ -34,7 +35,7 @@ from impetus.arbiter.ranking import Assessed, Ranker, RuleRanker
 from impetus.arbiter.switching import Switch, SwitchingPolicy
 from impetus.arbiter.urgency import Threat, UrgencyEstimator
 from impetus.core.ids import DecisionId, GoalId, ObjectiveId, new_decision_id, new_goal_id
-from impetus.core.lifecycle import GoalState
+from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.protocols import CapabilityRegistry, DeliveryCheck
 from impetus.core.records import (
     Alternative,
@@ -196,7 +197,17 @@ class RuleArbiter:
                     " delivering the useful partial result",
                     objective_id=objective.id,
                 )
-            if goals and not excluded and any(g.state is GoalState.SATISFIED for g in goals):
+            done = any(g.state is GoalState.SATISFIED for g in goals)
+            failed = [g for g in goals if g.closure_reason is ClosureReason.FAILED]
+            if done and not excluded and failed:
+                outcomes = ", ".join(repr(g.target_outcome) for g in failed)
+                return _Choice(
+                    DecisionAction.DELIVER_PARTIAL,
+                    f"{outcomes} failed and nothing else can run;"
+                    " delivering what was done, with what failed",
+                    objective_id=objective.id,
+                )
+            if done and not excluded:
                 return _Choice(
                     DecisionAction.DELIVER,
                     f"every goal of {objective.id} is finished; delivering",

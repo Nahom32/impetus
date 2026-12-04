@@ -246,7 +246,8 @@ class ConclusionKind(StrEnum):
     DELIVERED = "delivered"
     """The objective's checks passed and the result was delivered."""
     PARTIAL = "partial"
-    """Every remaining path exceeded the budget; the useful partial result was delivered."""
+    """Every remaining path exceeded the budget, or a goal failed; the useful partial result
+    was delivered, with what is unresolved."""
     CANCELLED = "cancelled"
     EXPIRED = "expired"
     """The deadline passed first."""
