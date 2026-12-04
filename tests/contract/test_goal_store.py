@@ -320,6 +320,40 @@ def test_event_for_unknown_goal_is_accepted(store: GoalStore) -> None:
         assert uow.record_event(late)
 
 
+def outcome_event(
+    event_id: str, attempt: str = "a/attempt-1", status: OutcomeStatus = OutcomeStatus.PROGRESS
+) -> Event:
+    return event(
+        event_id,
+        kind=EventKind.OUTCOME,
+        outcome=Outcome(goal_id=A, attempt_id=AttemptId(attempt), status=status),
+    )
+
+
+def test_outcomes_for_an_attempt_in_recording_order(store: GoalStore) -> None:
+    first, second = outcome_event("evt_2"), outcome_event("evt_1", status=OutcomeStatus.FAILED)
+    with store.transaction() as uow:
+        uow.record_event(first)
+        uow.record_event(event("evt_3"))
+        uow.record_event(outcome_event("evt_4", attempt="a/attempt-2"))
+    with store.transaction() as uow:
+        uow.record_event(second)
+        assert uow.outcomes_for(AttemptId("a/attempt-1")) == [first, second]
+        assert uow.outcomes_for(AttemptId("a/attempt-3")) == []
+
+
+def test_outcomes_for_ignores_rolled_back_events(store: GoalStore) -> None:
+    def record_then_fail() -> None:
+        with store.transaction() as uow:
+            uow.record_event(outcome_event("evt_1"))
+            raise RuntimeError("crash before commit")
+
+    with pytest.raises(RuntimeError):
+        record_then_fail()
+    with store.transaction() as uow:
+        assert uow.outcomes_for(AttemptId("a/attempt-1")) == []
+
+
 # ------------------------------------------------------------------ decisions
 
 

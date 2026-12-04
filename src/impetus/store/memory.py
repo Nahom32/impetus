@@ -71,6 +71,13 @@ class MemoryUnitOfWork:
         state.events[event.id] = event
         return True
 
+    def outcomes_for(self, attempt_id: AttemptId) -> Sequence[Event]:
+        return [
+            event
+            for event in self._live().events.values()
+            if event.outcome is not None and event.outcome.attempt_id == attempt_id
+        ]
+
     def save_objective(self, objective: Objective) -> None:
         self._live().objectives[objective.id] = objective
 

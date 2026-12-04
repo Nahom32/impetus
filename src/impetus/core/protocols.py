@@ -111,6 +111,13 @@ class UnitOfWork(Protocol):
         """Persist an event. Returns False, writing nothing, if it was already recorded."""
         ...
 
+    def outcomes_for(self, attempt_id: AttemptId) -> Sequence[Event]:
+        """``OUTCOME`` events recorded for an attempt, in the order they were recorded.
+
+        Includes events recorded earlier in this transaction.
+        """
+        ...
+
     def save_objective(self, objective: Objective) -> None: ...
 
     def save_goal(self, goal: Goal) -> None:
