@@ -34,7 +34,7 @@ def due_in(minutes: float) -> Objective:
             -30,
             "takes 1 h 30 min but only 1 h remain before the deadline; it cannot finish in time",
         ),
-        (0, 20, Threat.THREATENED, 20, "the deadline is in 20 min"),
+        (0, 20, Threat.THREATENED, 20, "is due in 20 min"),
         (0, 120, Threat.NONE, 120, "2 h to the deadline"),
     ],
 )
