@@ -14,6 +14,7 @@ from impetus.core.protocols import (
     Arbiter,
     CapabilityRegistry,
     Clock,
+    Interpreter,
     Motive,
     PlannerAdapter,
 )
@@ -28,6 +29,7 @@ from impetus.core.records import (
     FeasibilityProblem,
     Goal,
     Infeasibility,
+    Interpretation,
     Proposal,
     Provenance,
 )
@@ -157,3 +159,17 @@ def test_protocols_compose_into_one_decision_cycle() -> None:
     assert len(proposals) == 1
     assert decision.action is DecisionAction.WAIT
     assert planner.dispatched == [AttemptId("goal_a/attempt-1")]
+
+
+class KeywordInterpreter:
+    name = "keywords"
+    version = "1"
+    subscriptions = frozenset({EventKind.USER_REQUEST})
+
+    def interpret(self, event: Event, snapshot: Snapshot) -> Interpretation | None:
+        return Interpretation(interpreter=self.name, version=self.version)
+
+
+def test_interpreter_protocol() -> None:
+    assert isinstance(KeywordInterpreter(), Interpreter)
+    assert not isinstance(object(), Interpreter)

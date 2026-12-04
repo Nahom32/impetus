@@ -30,8 +30,10 @@ from impetus.core.records import (
     EventKind,
     Feasibility,
     FeasibilityProblem,
+    Finding,
     Goal,
     Infeasibility,
+    Interpretation,
     Outcome,
     OutcomeStatus,
     Provenance,
@@ -320,3 +322,31 @@ def test_record_data_cannot_be_changed_through_nested_values() -> None:
     assert isinstance(config, MappingProxyType)
     with pytest.raises(TypeError):
         config["split"] = "b"  # type: ignore[index]
+
+
+# --------------------------------------------------------------- interpretation
+
+
+def test_finding_validation() -> None:
+    with pytest.raises(ValueError, match="claim"):
+        Finding(claim=" ")
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        Finding(claim="x", confidence=1.5)
+    finding = Finding(claim="x", data={"tags": ["a"]})
+    assert finding.data["tags"] == ("a",)
+
+
+def test_interpretation_confidence() -> None:
+    empty = Interpretation(interpreter="rules", version="1")
+    assert empty.confidence == 0.0
+    mixed = Interpretation(
+        interpreter="rules",
+        version="1",
+        findings=(Finding(claim="a", confidence=0.4), Finding(claim="b", confidence=0.9)),
+    )
+    assert mixed.confidence == 0.9
+
+
+def test_interpretation_needs_name_and_version() -> None:
+    with pytest.raises(ValueError, match="version"):
+        Interpretation(interpreter="rules", version="")

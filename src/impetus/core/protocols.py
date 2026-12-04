@@ -21,6 +21,7 @@ from impetus.core.records import (
     EventKind,
     Feasibility,
     Goal,
+    Interpretation,
     ModelReply,
     Objective,
     Proposal,
@@ -52,6 +53,33 @@ class Motive(Protocol):
         ...
 
     def propose(self, event: Event, snapshot: Snapshot) -> Sequence[Proposal]: ...
+
+
+@runtime_checkable
+class Interpreter(Protocol):
+    """Adds meaning to an event, e.g. by classifying free text.
+
+    Interpretations are recorded as events of their own, keyed by the
+    interpreter's name and version and the source event, so each event is
+    interpreted once per interpreter version, however often it is replayed.
+    Like motives, interpreters get a read-only snapshot and must not have side
+    effects other than calling models.
+    """
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def version(self) -> str:
+        """Change this when the interpreter's behaviour changes, to reinterpret events."""
+        ...
+
+    @property
+    def subscriptions(self) -> frozenset[EventKind]: ...
+
+    def interpret(self, event: Event, snapshot: Snapshot) -> Interpretation | None:
+        """Return ``None`` if the event is not something this interpreter reads."""
+        ...
 
 
 @runtime_checkable

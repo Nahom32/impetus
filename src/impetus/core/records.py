@@ -562,3 +562,50 @@ class ModelReply:
     text: str
     model: str
     usage: Usage = field(default_factory=Usage)
+
+
+# --------------------------------------------------------------- interpretation
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Finding:
+    """One thing an interpreter concluded from an event."""
+
+    claim: str
+    refs: tuple[str, ...] = ()
+    data: Mapping[str, object] = field(default_factory=dict, hash=False)
+    confidence: float = 1.0
+    """How sure the interpreter is, from 0 to 1."""
+
+    def __post_init__(self) -> None:
+        _require_text("claim", self.claim)
+        if not 0.0 <= self.confidence <= 1.0:
+            raise ValueError(f"confidence must be between 0 and 1, got {self.confidence}")
+        _freeze(self, "data", self.data)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Interpretation:
+    """What an interpreter made of one event, and what that cost.
+
+    An interpretation with no findings is still worth recording: it says the
+    event was examined, so replays don't pay to examine it again.
+    """
+
+    interpreter: str
+    version: str
+    findings: tuple[Finding, ...] = ()
+    usage: Usage = field(default_factory=Usage)
+    model: str | None = None
+    """The model consulted, if any."""
+    notes: tuple[str, ...] = ()
+    """E.g. which layer answered, or why a model reply was rejected."""
+
+    def __post_init__(self) -> None:
+        _require_text("interpreter", self.interpreter)
+        _require_text("version", self.version)
+
+    @property
+    def confidence(self) -> float:
+        """The most confident finding's confidence, or 0 without findings."""
+        return max((f.confidence for f in self.findings), default=0.0)
