@@ -78,6 +78,9 @@ class Tally:
 
     calls: int = 0
     live_calls: int = 0
+    misses: int = 0
+    """Replies needed but not recorded. Callers may swallow the error (an
+    interpreter's failure does not stop the agent), so it is counted here too."""
     usage: Usage = field(default_factory=Usage)
 
 
@@ -109,6 +112,7 @@ class RecordedModel:
         stored = self._cassette.get(key, self._sample)
         if stored is None:
             if self._mode is Mode.REPLAY or self._live is None:
+                self.tally.misses += 1
                 raise CassetteMissError(
                     f"no recorded reply (sample {self._sample}) for {self.provider}/{self.model};"
                     " run with --record"
@@ -152,6 +156,7 @@ class RecordedEmbedder:
         missing = [t for t, k in zip(texts, keys, strict=True) if self._cassette.get(k, 0) is None]
         if missing:
             if self._mode is Mode.REPLAY or self._live is None:
+                self.tally.misses += 1
                 raise CassetteMissError(
                     f"no recorded embedding for {len(missing)} text(s); run with --record"
                 )

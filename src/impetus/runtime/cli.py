@@ -89,6 +89,33 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument(
         "--timings", action="store_true", help="include wall-clock times (not reproducible)"
     )
+    evaluate.add_argument(
+        "--llm", action="store_true", help="run the LLM-based evaluation (levels 1 to 3)"
+    )
+    evaluate.add_argument(
+        "--record",
+        action="store_true",
+        help="make the live model calls that are not recorded yet (costs money)",
+    )
+    evaluate.add_argument(
+        "--model",
+        action="append",
+        default=[],
+        help="PROVIDER/MODEL to evaluate; repeat to compare (default asicloud/minimax/minimax-m3)",
+    )
+    evaluate.add_argument("--judge", help="PROVIDER/MODEL for the judge (default: the first model)")
+    evaluate.add_argument(
+        "--embedder",
+        help="PROVIDER/MODEL for the similarity layer (default asicloud/BAAI/bge-base-en-v1.5;"
+        " 'none' skips the layered setup)",
+        default="asicloud/BAAI/bge-base-en-v1.5",
+    )
+    evaluate.add_argument("--repeat", type=int, default=3, help="samples per scenario")
+    evaluate.add_argument("--levels", default="1,2,3", help="which levels to run, e.g. 1,3")
+    evaluate.add_argument(
+        "--cassettes", type=Path, default=Path("eval/cassettes"), help="where replies are kept"
+    )
+    evaluate.add_argument("--env-file", type=Path, help="read API keys from this file first")
 
     trace = commands.add_parser("trace", help="explain recorded decisions")
     trace.add_argument("--db", type=Path, required=True, help="the goal store's SQLite file")
@@ -226,7 +253,63 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_env(path: Path) -> None:
+    """Set variables from a KEY=VALUE file, keeping any already set."""
+    import os
+
+    for line in path.read_text().splitlines():
+        text = line.strip().removeprefix("export ").strip()
+        if not text or text.startswith("#") or "=" not in text:
+            continue
+        key, _, value = text.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+def _eval_llm(args: argparse.Namespace) -> int:
+    from impetus.eval.llm.cassette import CassetteMissError, Mode
+    from impetus.eval.llm.report import ModelName, Models, evaluate, write
+
+    if args.env_file is not None:
+        _load_env(args.env_file)
+    try:
+        models = [ModelName.parse(m) for m in (args.model or ["asicloud/minimax/minimax-m3"])]
+        judge = ModelName.parse(args.judge) if args.judge else models[0]
+        embedder = None if args.embedder == "none" else ModelName.parse(args.embedder)
+        levels = [int(level) for level in args.levels.split(",")]
+    except ValueError as exc:
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 2
+    store = Models(args.cassettes, Mode.RECORD if args.record else Mode.REPLAY)
+    try:
+        results = evaluate(
+            models, judge=judge, embedder=embedder, store=store, samples=args.repeat, levels=levels
+        )
+    except CassetteMissError as exc:
+        store.save()
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 1
+    except ConfigError as exc:
+        store.save()
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 2
+    store.save()
+    if store.misses():
+        print(
+            f"impetus: {store.misses()} model or embedder repl(ies) were not recorded;"
+            " run with --record (no report written)",
+            file=sys.stderr,
+        )
+        return 1
+    output = args.output or Path("docs/llm-evaluation.md")
+    runs = write(results, store.usage(), args.repeat, output)
+    live = sum(u["live calls"] for u in store.usage().values())
+    print(f"wrote {output} and {runs} ({live:.0f} live call(s))")
+    return 0
+
+
 def _eval(args: argparse.Namespace) -> int:
+    if args.llm:
+        return _eval_llm(args)
     from impetus.eval.report import evaluate, render  # only when evaluating
 
     report = render(evaluate(), timings=args.timings)

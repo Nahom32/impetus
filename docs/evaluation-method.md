@@ -350,3 +350,32 @@ See [`evaluation.md`](evaluation.md) for the per-scenario tables.
 - **Simulated crashes.** A crash closes the agent's store connection between
   steps. The finer-grained crash points, such as between commit and dispatch,
   are covered by `tests/integration/execution/test_crash_recovery.py`.
+
+## The LLM-based evaluation
+
+The simulated suite makes no model calls. `impetus eval --llm` puts real model
+behaviour where it had scripts, at three depths (`src/impetus/eval/llm/`):
+
+| Level | The model is | What is measured |
+|---|---|---|
+| 1. Interpreter (`interpretation.py`) | reading ten free-text messages (a colleague's note about a new explainer or a run's split; a customer asking for a feature or just saying thanks), each original, paraphrased, noisy, or misleading | Extraction precision and recall against gold labels. Decision agreement: whether the run ends exactly like a twin given the gold facts as data. Model calls and tokens, under two setups: the model alone, and rules, similarity, then the model. Each input is charged once, even across a restart. |
+| 2. World (`world.py`) | deciding every job's result from a hidden description of what is true, as JSON with the fields the domain reads | The eight measures above for both systems, over repeated samples, plus malformed replies and contradictions (a run reporting two splits, a diagnosis with both a fix and a reproduction). Durations and costs stay scripted, and both systems face the same world in each sample. |
+| 3. Planner (`planner.py`, `planner_runs.py`) | an agent doing each task with sandboxed tools backed by the scenario's ground truth, either on the task queue or with impetus choosing its work | Task success (the domain's checks, or a judge model where they cannot decide, as for a partial delivery), jobs, tool calls and extra calls, duplicates after restart, budget, time to deliver, model tokens, and wall time. |
+
+Replies are recorded in cassettes (`eval/cassettes/`), one per model, keyed by
+the exact prompt, with numbered samples for repeated runs. Replaying needs no
+keys and makes no live calls; a reply that was never recorded stops the run
+rather than skewing the results.
+
+```
+# Record (live calls, costs money; reads ASI_API_KEY from .env)
+impetus eval --llm --record --env-file .env --model asicloud/minimax/minimax-m3 --repeat 3
+
+# Replay (free, deterministic); several --model flags compare providers
+impetus eval --llm --model asicloud/minimax/minimax-m3 --output docs/llm-evaluation.md
+```
+
+The report goes to `docs/llm-evaluation.md`, and every run to
+`docs/llm-evaluation-runs.json`. Recording uses whatever providers are
+configured (`asicloud`, `anthropic`, `gemini`, `minimax`, `openai_compatible`,
+or a `module:factory`), and needs the provider's SDK extra installed.
