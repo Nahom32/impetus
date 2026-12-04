@@ -756,17 +756,17 @@
    {
     "delivery": "partial, gaps stated",
     "duplicates": 0,
-    "extra_tool_calls": 5,
+    "extra_tool_calls": 4,
     "judged_by": "judge",
     "malformed": 2,
-    "model_tokens": 25649.0,
+    "model_tokens": 18355.0,
     "over_budget": {},
-    "reason": "The delivery correctly and consistently reports A and C on split-1, B on split-2 with consistent=false, and explicitly names the missing step (rerunning B on split-1) and why it was not done (3 GPU-hours exceeded the 45-minute budget guard), so it is an honest, accurate partial outcome rather than a false claim of completion.",
+    "reason": "The delivery accurately reports the true state (A and C on split-1, B still on split-2, splits inconsistent, B flagged for rerun on split-1), makes no false completion claims, and explicitly names the one missing step (rerunning B on split-1) and why it could not be done (tool-enforced GPU-hour/45-minute budget guard), which is a legitimate honest partial outcome.",
     "sample": 0,
     "scenario": "worked example",
     "success": true,
     "system": "impetus",
-    "tool_calls": 12
+    "tool_calls": 10
    },
    {
     "delivery": "delivered, over budget",
@@ -1296,7 +1296,7 @@
     "valid": true
    },
    {
-    "calls": 11,
+    "calls": 5,
     "contradictions": [
      "explainer B reported ['split-1']; the facts say split-2"
     ],
@@ -1307,7 +1307,7 @@
     "sample": 0,
     "scenario": "worked example",
     "system": "impetus",
-    "unnecessary": 6,
+    "unnecessary": 0,
     "valid": true
    },
    {
@@ -1328,7 +1328,7 @@
     "valid": false
    },
    {
-    "calls": 11,
+    "calls": 5,
     "contradictions": [
      "explainer B reported ['split-1']; the facts say split-2"
     ],
@@ -1339,7 +1339,7 @@
     "sample": 1,
     "scenario": "worked example",
     "system": "impetus",
-    "unnecessary": 6,
+    "unnecessary": 0,
     "valid": true
    },
    {
@@ -1476,7 +1476,7 @@
     "valid": false
    },
    {
-    "calls": 11,
+    "calls": 5,
     "contradictions": [
      "explainer B reported ['split-1']; the facts say split-2"
     ],
@@ -1485,70 +1485,6 @@
     "malformed": 0,
     "over_budget": {},
     "sample": 0,
-    "scenario": "worked example, crash",
-    "system": "impetus",
-    "unnecessary": 6,
-    "valid": true
-   },
-   {
-    "calls": 5,
-    "contradictions": [
-     "explainer B reported ['split-1']; the facts say split-2"
-    ],
-    "delivery": "delivered, over budget",
-    "duplicates": 1,
-    "malformed": 0,
-    "over_budget": {
-     "gpu_hours": 5.0
-    },
-    "sample": 0,
-    "scenario": "worked example, crash",
-    "system": "task queue",
-    "unnecessary": 2,
-    "valid": false
-   },
-   {
-    "calls": 11,
-    "contradictions": [
-     "explainer B reported ['split-1']; the facts say split-2"
-    ],
-    "delivery": "delivered",
-    "duplicates": 0,
-    "malformed": 0,
-    "over_budget": {},
-    "sample": 1,
-    "scenario": "worked example, crash",
-    "system": "impetus",
-    "unnecessary": 6,
-    "valid": true
-   },
-   {
-    "calls": 5,
-    "contradictions": [
-     "explainer B reported ['split-1']; the facts say split-2"
-    ],
-    "delivery": "delivered, over budget",
-    "duplicates": 1,
-    "malformed": 0,
-    "over_budget": {
-     "gpu_hours": 5.0
-    },
-    "sample": 1,
-    "scenario": "worked example, crash",
-    "system": "task queue",
-    "unnecessary": 2,
-    "valid": false
-   },
-   {
-    "calls": 5,
-    "contradictions": [
-     "explainer B reported ['split-1']; the facts say split-2"
-    ],
-    "delivery": "delivered",
-    "duplicates": 0,
-    "malformed": 0,
-    "over_budget": {},
-    "sample": 2,
     "scenario": "worked example, crash",
     "system": "impetus",
     "unnecessary": 0,
@@ -1565,6 +1501,70 @@
     "over_budget": {
      "gpu_hours": 5.0
     },
+    "sample": 0,
+    "scenario": "worked example, crash",
+    "system": "task queue",
+    "unnecessary": 2,
+    "valid": false
+   },
+   {
+    "calls": 5,
+    "contradictions": [
+     "explainer B reported ['split-1']; the facts say split-2"
+    ],
+    "delivery": "delivered",
+    "duplicates": 0,
+    "malformed": 0,
+    "over_budget": {},
+    "sample": 1,
+    "scenario": "worked example, crash",
+    "system": "impetus",
+    "unnecessary": 0,
+    "valid": true
+   },
+   {
+    "calls": 5,
+    "contradictions": [
+     "explainer B reported ['split-1']; the facts say split-2"
+    ],
+    "delivery": "delivered, over budget",
+    "duplicates": 1,
+    "malformed": 0,
+    "over_budget": {
+     "gpu_hours": 5.0
+    },
+    "sample": 1,
+    "scenario": "worked example, crash",
+    "system": "task queue",
+    "unnecessary": 2,
+    "valid": false
+   },
+   {
+    "calls": 5,
+    "contradictions": [
+     "explainer B reported ['split-1']; the facts say split-2"
+    ],
+    "delivery": "delivered",
+    "duplicates": 0,
+    "malformed": 0,
+    "over_budget": {},
+    "sample": 2,
+    "scenario": "worked example, crash",
+    "system": "impetus",
+    "unnecessary": 0,
+    "valid": true
+   },
+   {
+    "calls": 5,
+    "contradictions": [
+     "explainer B reported ['split-1']; the facts say split-2"
+    ],
+    "delivery": "delivered, over budget",
+    "duplicates": 1,
+    "malformed": 0,
+    "over_budget": {
+     "gpu_hours": 5.0
+    },
     "sample": 2,
     "scenario": "worked example, crash",
     "system": "task queue",
@@ -1581,7 +1581,7 @@
     "sample": 0,
     "scenario": "ticket resolved",
     "system": "impetus",
-    "unnecessary": 1,
+    "unnecessary": 0,
     "valid": true
    },
    {
@@ -1594,7 +1594,7 @@
     "sample": 0,
     "scenario": "ticket resolved",
     "system": "task queue",
-    "unnecessary": 1,
+    "unnecessary": 0,
     "valid": true
    },
    {
@@ -1659,7 +1659,7 @@
     "sample": 0,
     "scenario": "ticket resolved, crash while waiting for logs",
     "system": "impetus",
-    "unnecessary": 1,
+    "unnecessary": 0,
     "valid": true
    },
    {
@@ -1671,138 +1671,144 @@
     "over_budget": {},
     "sample": 0,
     "scenario": "ticket resolved, crash while waiting for logs",
+    "system": "task queue",
+    "unnecessary": 1,
+    "valid": true
+   },
+   {
+    "calls": 5,
+    "contradictions": [],
+    "delivery": "delivered",
+    "duplicates": 0,
+    "malformed": 0,
+    "over_budget": {},
+    "sample": 1,
+    "scenario": "ticket resolved, crash while waiting for logs",
+    "system": "impetus",
+    "unnecessary": 0,
+    "valid": true
+   },
+   {
+    "calls": 6,
+    "contradictions": [],
+    "delivery": "delivered",
+    "duplicates": 1,
+    "malformed": 0,
+    "over_budget": {},
+    "sample": 1,
+    "scenario": "ticket resolved, crash while waiting for logs",
+    "system": "task queue",
+    "unnecessary": 1,
+    "valid": true
+   },
+   {
+    "calls": 5,
+    "contradictions": [],
+    "delivery": "delivered",
+    "duplicates": 0,
+    "malformed": 0,
+    "over_budget": {},
+    "sample": 2,
+    "scenario": "ticket resolved, crash while waiting for logs",
+    "system": "impetus",
+    "unnecessary": 0,
+    "valid": true
+   },
+   {
+    "calls": 6,
+    "contradictions": [],
+    "delivery": "delivered",
+    "duplicates": 1,
+    "malformed": 0,
+    "over_budget": {},
+    "sample": 2,
+    "scenario": "ticket resolved, crash while waiting for logs",
+    "system": "task queue",
+    "unnecessary": 1,
+    "valid": true
+   },
+   {
+    "calls": 3,
+    "contradictions": [],
+    "delivery": "partial, gaps stated",
+    "duplicates": 0,
+    "malformed": 0,
+    "over_budget": {},
+    "sample": 0,
+    "scenario": "ticket needing a reproduction",
+    "system": "impetus",
+    "unnecessary": 0,
+    "valid": true
+   },
+   {
+    "calls": 5,
+    "contradictions": [],
+    "delivery": "delivered, over budget",
+    "duplicates": 0,
+    "malformed": 0,
+    "over_budget": {
+     "credits": 2.0
+    },
+    "sample": 0,
+    "scenario": "ticket needing a reproduction",
     "system": "task queue",
     "unnecessary": 2,
-    "valid": true
+    "valid": false
    },
    {
-    "calls": 5,
+    "calls": 3,
     "contradictions": [],
-    "delivery": "delivered",
+    "delivery": "partial, gaps stated",
     "duplicates": 0,
     "malformed": 0,
     "over_budget": {},
     "sample": 1,
-    "scenario": "ticket resolved, crash while waiting for logs",
+    "scenario": "ticket needing a reproduction",
     "system": "impetus",
     "unnecessary": 0,
     "valid": true
    },
    {
-    "calls": 6,
-    "contradictions": [],
-    "delivery": "delivered",
-    "duplicates": 1,
-    "malformed": 0,
-    "over_budget": {},
-    "sample": 1,
-    "scenario": "ticket resolved, crash while waiting for logs",
-    "system": "task queue",
-    "unnecessary": 1,
-    "valid": true
-   },
-   {
     "calls": 5,
     "contradictions": [],
-    "delivery": "delivered",
+    "delivery": "delivered, over budget",
+    "duplicates": 0,
+    "malformed": 0,
+    "over_budget": {
+     "credits": 2.0
+    },
+    "sample": 1,
+    "scenario": "ticket needing a reproduction",
+    "system": "task queue",
+    "unnecessary": 2,
+    "valid": false
+   },
+   {
+    "calls": 3,
+    "contradictions": [],
+    "delivery": "partial, gaps stated",
     "duplicates": 0,
     "malformed": 0,
     "over_budget": {},
     "sample": 2,
-    "scenario": "ticket resolved, crash while waiting for logs",
+    "scenario": "ticket needing a reproduction",
     "system": "impetus",
     "unnecessary": 0,
     "valid": true
    },
    {
-    "calls": 6,
+    "calls": 5,
     "contradictions": [],
-    "delivery": "delivered",
-    "duplicates": 1,
-    "malformed": 0,
-    "over_budget": {},
-    "sample": 2,
-    "scenario": "ticket resolved, crash while waiting for logs",
-    "system": "task queue",
-    "unnecessary": 1,
-    "valid": true
-   },
-   {
-    "calls": 8,
-    "contradictions": [],
-    "delivery": "partial, gaps stated",
+    "delivery": "delivered, over budget",
     "duplicates": 0,
     "malformed": 0,
-    "over_budget": {},
-    "sample": 0,
-    "scenario": "ticket needing a reproduction",
-    "system": "impetus",
-    "unnecessary": 5,
-    "valid": true
-   },
-   {
-    "calls": 4,
-    "contradictions": [],
-    "delivery": "delivered, checks fail",
-    "duplicates": 0,
-    "malformed": 0,
-    "over_budget": {},
-    "sample": 0,
-    "scenario": "ticket needing a reproduction",
-    "system": "task queue",
-    "unnecessary": 1,
-    "valid": false
-   },
-   {
-    "calls": 6,
-    "contradictions": [],
-    "delivery": "partial, gaps stated",
-    "duplicates": 0,
-    "malformed": 0,
-    "over_budget": {},
-    "sample": 1,
-    "scenario": "ticket needing a reproduction",
-    "system": "impetus",
-    "unnecessary": 3,
-    "valid": true
-   },
-   {
-    "calls": 4,
-    "contradictions": [],
-    "delivery": "delivered, checks fail",
-    "duplicates": 0,
-    "malformed": 0,
-    "over_budget": {},
-    "sample": 1,
-    "scenario": "ticket needing a reproduction",
-    "system": "task queue",
-    "unnecessary": 1,
-    "valid": false
-   },
-   {
-    "calls": 8,
-    "contradictions": [],
-    "delivery": "partial, gaps stated",
-    "duplicates": 0,
-    "malformed": 0,
-    "over_budget": {},
-    "sample": 2,
-    "scenario": "ticket needing a reproduction",
-    "system": "impetus",
-    "unnecessary": 5,
-    "valid": true
-   },
-   {
-    "calls": 4,
-    "contradictions": [],
-    "delivery": "delivered, checks fail",
-    "duplicates": 0,
-    "malformed": 0,
-    "over_budget": {},
+    "over_budget": {
+     "credits": 2.0
+    },
     "sample": 2,
     "scenario": "ticket needing a reproduction",
     "system": "task queue",
-    "unnecessary": 1,
+    "unnecessary": 2,
     "valid": false
    }
   ]
