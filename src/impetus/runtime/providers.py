@@ -1,12 +1,22 @@
 """Language-model and embedder adapters, built only when a configuration needs one.
 
-A ``[model]`` or ``[embedder]`` table names a provider. ``anthropic`` is built
-in for models: it calls Claude through the official ``anthropic`` SDK, which is
-an optional dependency (``pip install impetus[anthropic]``) imported only when
-such a model is configured. Any other provider is given as ``module:attribute``
-naming a factory that takes the table's options and returns a ``ModelClient``
-or ``Embedder``; that is also how embedders are supplied, since there is no
-built-in one.
+A ``[model]`` or ``[embedder]`` table names a provider. Built in:
+
+========== ============================================ =========================
+provider   models                                       embeddings
+========== ============================================ =========================
+anthropic  Claude, through the official ``anthropic``   no
+           SDK (``impetus[anthropic]``)
+minimax    MiniMax, through its Anthropic-compatible    no (MiniMax publishes no
+           endpoint and the same SDK                    embeddings API)
+           (``impetus[minimax]``)
+gemini     Gemini, through the ``google-genai`` SDK      yes
+           (``impetus[gemini]``)
+========== ============================================ =========================
+
+Each SDK is imported only when its provider is configured. Any other provider
+is given as ``module:attribute`` naming a factory: for a model it takes the
+``ModelSettings``, for an embedder the table's options.
 
 Costs are reported in one resource (``unit``, ``model_tokens`` by default) so
 they are charged to objectives alongside every other budgeted resource.
@@ -14,8 +24,9 @@ they are charged to objectives alongside every other budgeted resource.
 
 import importlib
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass
+import os
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from impetus.core.budget import Usage
@@ -24,12 +35,49 @@ from impetus.core.records import ModelReply
 from impetus.runtime.config import ConfigError, Table
 from impetus.runtime.domain import resolve
 
-DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+MINIMAX_BASE_URL = "https://api.minimax.io/anthropic"
+
+
+@dataclass(frozen=True, slots=True)
+class Provider:
+    """What a built-in model provider needs to know."""
+
+    default_model: str
+    package: str
+    """The optional extra that installs its SDK."""
+    efforts: frozenset[str]
+    fallbacks: bool = False
+    """Whether server-side refusal fallbacks are available (and on by default)."""
+    api_key_env: str | None = None
+    """Environment variable holding the key, if the SDK does not read one itself."""
+
+
+PROVIDERS: Mapping[str, Provider] = {
+    "anthropic": Provider(
+        default_model="claude-opus-5-5",
+        package="anthropic",
+        efforts=frozenset({"low", "medium", "high", "xhigh", "max"}),
+        fallbacks=True,
+    ),
+    "minimax": Provider(
+        default_model="MiniMax-M4",
+        package="minimax",
+        efforts=frozenset({"low", "medium", "high", "xhigh", "max"}),
+        api_key_env="MINIMAX_API_KEY",
+    ),
+    "gemini": Provider(
+        default_model="gemini-4-hydrogen",
+        package="gemini",
+        efforts=frozenset({"minimal", "low", "medium", "high", "xhigh"}),
+    ),
+}
+
+DEFAULT_MODEL = PROVIDERS["anthropic"].default_model
 
 
 class ModelRefusedError(RuntimeError):
-    """The model declined the request (``stop_reason == "refusal"``)."""
+    """The model declined the request, or its provider blocked it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,51 +87,79 @@ class ModelSettings:
     unit: str = "model_tokens"
     max_tokens: int = 16000
     effort: str | None = None
-    """``output_config.effort``; the model's default when unset."""
-    fallbacks: bool = True
-    """Ask the API to rerun a refused request on a fallback model it chooses."""
-    options: Mapping[str, Any] | None = None
+    """How hard the model thinks; the model's default when unset."""
+    fallbacks: bool = False
+    """Ask the API to rerun a refused request on a fallback model (Claude only)."""
+    api_key_env: str | None = None
+    options: Mapping[str, Any] = field(default_factory=dict)
+    """Passed to the SDK's client constructor."""
 
 
 def model_settings(raw: Mapping[str, Any]) -> ModelSettings:
     t = Table(raw, "model")
+    name = t.text("provider", "anthropic")
+    provider = PROVIDERS.get(name)
     settings = ModelSettings(
-        provider=t.text("provider", "anthropic"),
-        model=t.text("model", DEFAULT_MODEL),
+        provider=name,
+        model=t.text("model", provider.default_model if provider else ""),
         unit=t.text("unit", "model_tokens"),
         max_tokens=t.integer("max_tokens", 16000, minimum=1),
         effort=t.text("effort", "") or None,
-        fallbacks=t.flag("fallbacks", True),
+        fallbacks=t.flag("fallbacks", provider.fallbacks if provider else False),
+        api_key_env=t.text("api_key_env", "") or (provider.api_key_env if provider else None),
         options=t.table("options").raw,
     )
     t.done()
-    if settings.effort not in (None, "low", "medium", "high", "xhigh", "max"):
-        raise ConfigError("model.effort must be low, medium, high, xhigh, or max")
+    if provider is not None:
+        if settings.effort is not None and settings.effort not in provider.efforts:
+            allowed = ", ".join(sorted(provider.efforts))
+            raise ConfigError(f"model.effort for {name} must be one of {allowed}")
+        if settings.fallbacks and not provider.fallbacks:
+            raise ConfigError(f"model.fallbacks is not available with {name}")
     return settings
 
 
-class AnthropicModelClient:
-    """A ``ModelClient`` for Claude, through the Messages API.
+def _sdk(module: str, extra: str) -> Any:
+    try:
+        return importlib.import_module(module)
+    except ImportError:
+        raise ConfigError(
+            f"this provider needs the {module} package: pip install 'impetus[{extra}]'"
+        ) from None
 
-    Thinking is left at the model's default (adaptive on current models) and
-    depth is set with ``effort``. Refusals raise ``ModelRefusedError`` so the
-    caller records a failure instead of reading an empty reply.
+
+def _api_key(env: str | None) -> dict[str, str]:
+    if env is None:
+        return {}
+    key = os.environ.get(env)
+    if not key:
+        raise ConfigError(f"set {env} to the provider's API key")
+    return {"api_key": key}
+
+
+# ------------------------------------------------------- Anthropic and MiniMax
+
+
+class AnthropicModelClient:
+    """A ``ModelClient`` over the Anthropic Messages API: Claude, or any provider
+    with an Anthropic-compatible endpoint (MiniMax).
+
+    Thinking is left at the model's default and depth is set with ``effort``.
+    A refusal raises ``ModelRefusedError`` so the caller records a failure
+    instead of reading an empty reply.
     """
 
-    provider = "anthropic"
-
     def __init__(self, settings: ModelSettings, client: Any = None) -> None:
+        self.provider = settings.provider
         self.model = settings.model
         self._settings = settings
         if client is None:
-            try:
-                anthropic = importlib.import_module("anthropic")
-            except ImportError:
-                raise ConfigError(
-                    "the anthropic model provider needs the anthropic package:"
-                    " pip install 'impetus[anthropic]'"
-                ) from None
-            client = anthropic.Anthropic(**dict(settings.options or {}))
+            anthropic = _sdk("anthropic", PROVIDERS[settings.provider].package)
+            options: dict[str, Any] = dict(settings.options)
+            if settings.provider == "minimax":
+                options.setdefault("base_url", MINIMAX_BASE_URL)
+            options = _api_key(settings.api_key_env) | options
+            client = anthropic.Anthropic(**options)
         self._client = client
 
     def complete(self, prompt: str, *, system: str = "") -> ModelReply:
@@ -111,26 +187,140 @@ class AnthropicModelClient:
         return ModelReply(text=text, model=response.model, usage=Usage({self._settings.unit: used}))
 
     def estimate(self, prompt: str, *, system: str = "") -> Usage:
-        """A conservative estimate without calling the API: about four characters
-        a token for the input, plus the most the reply may use."""
-        tokens = math.ceil(len(system + prompt) / 4) + self._settings.max_tokens
-        return Usage({self._settings.unit: tokens})
+        return _estimate(self._settings, prompt, system)
 
 
-def build_model(raw: Mapping[str, Any], *, client: Any = None) -> ModelClient:
+def _estimate(settings: ModelSettings, prompt: str, system: str) -> Usage:
+    """A conservative estimate without calling the API: about four characters a
+    token for the input, plus the most the reply (thinking included) may use."""
+    return Usage({settings.unit: math.ceil(len(system + prompt) / 4) + settings.max_tokens})
+
+
+# ------------------------------------------------------------------- Gemini
+
+_GEMINI_BLOCKED = frozenset(
+    {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "MODEL_ARMOR"}
+)
+
+
+def _name(value: object) -> str:
+    """An SDK enum's name, or the string itself."""
+    return str(getattr(value, "value", value) or "")
+
+
+class GeminiModelClient:
+    """A ``ModelClient`` for Gemini through ``client.models.generate_content``.
+
+    ``effort`` sets the thinking level. A blocked prompt, or a reply stopped
+    for safety, raises ``ModelRefusedError``. Thinking tokens are charged with
+    the rest of the reply.
+    """
+
+    provider = "gemini"
+
+    def __init__(self, settings: ModelSettings, client: Any = None, types: Any = None) -> None:
+        self.model = settings.model
+        self._settings = settings
+        if client is None:
+            genai = _sdk("google.genai", "gemini")
+            options = _api_key(settings.api_key_env) | dict(settings.options)
+            client = genai.Client(**options)
+        self._client = client
+        self._types = types if types is not None else _sdk("google.genai.types", "gemini")
+
+    def complete(self, prompt: str, *, system: str = "") -> ModelReply:
+        t = self._types
+        config: dict[str, Any] = {"max_output_tokens": self._settings.max_tokens}
+        if system:
+            config["system_instruction"] = system
+        if self._settings.effort:
+            config["thinking_config"] = t.ThinkingConfig(
+                thinking_level=self._settings.effort.upper()
+            )
+        response = self._client.models.generate_content(
+            model=self.model, contents=prompt, config=t.GenerateContentConfig(**config)
+        )
+        feedback = getattr(response, "prompt_feedback", None)
+        blocked = _name(getattr(feedback, "block_reason", None))
+        if blocked and blocked != "BLOCKED_REASON_UNSPECIFIED":
+            raise ModelRefusedError(f"{self.model} blocked the prompt ({blocked})")
+        candidates = getattr(response, "candidates", None) or []
+        finish = _name(getattr(candidates[0], "finish_reason", None)) if candidates else ""
+        if finish in _GEMINI_BLOCKED:
+            raise ModelRefusedError(f"{self.model} stopped the reply ({finish})")
+        meta = getattr(response, "usage_metadata", None)
+        used = getattr(meta, "total_token_count", None) or sum(
+            getattr(meta, name, None) or 0
+            for name in ("prompt_token_count", "candidates_token_count", "thoughts_token_count")
+        )
+        model = getattr(response, "model_version", None) or self.model
+        return ModelReply(
+            text=response.text or "", model=model, usage=Usage({self._settings.unit: used})
+        )
+
+    def estimate(self, prompt: str, *, system: str = "") -> Usage:
+        return _estimate(self._settings, prompt, system)
+
+
+class GeminiEmbedder:
+    """An ``Embedder`` over ``client.models.embed_content``.
+
+    Each text is embedded with its own request, because newer embedding models
+    combine a list of inputs into one vector.
+    """
+
+    def __init__(self, options: Mapping[str, Any], client: Any = None, types: Any = None) -> None:
+        t = Table(options, "embedder")
+        self.model = t.text("model", "gemini-embedding-2")
+        self._dimensions = t.integer("dimensions", 0, minimum=0) or None
+        env = t.text("api_key_env", "") or None
+        client_options = t.table("options").raw
+        t.done()
+        if client is None:
+            genai = _sdk("google.genai", "gemini")
+            client = genai.Client(**(_api_key(env) | client_options))
+        self._client = client
+        self._types = types if types is not None else _sdk("google.genai.types", "gemini")
+
+    def embed(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        config = (
+            None
+            if self._dimensions is None
+            else self._types.EmbedContentConfig(output_dimensionality=self._dimensions)
+        )
+        vectors = []
+        for text in texts:
+            result = self._client.models.embed_content(
+                model=self.model, contents=text, config=config
+            )
+            vectors.append(list(result.embeddings[0].values))
+        return vectors
+
+
+# --------------------------------------------------------------- factories
+
+
+def build_model(raw: Mapping[str, Any], *, client: Any = None, types: Any = None) -> ModelClient:
     settings = model_settings(raw)
-    if settings.provider == "anthropic":
-        return AnthropicModelClient(settings, client)
+    match settings.provider:
+        case "anthropic" | "minimax":
+            return AnthropicModelClient(settings, client)
+        case "gemini":
+            return GeminiModelClient(settings, client, types)
     made = resolve(settings.provider, group="impetus.models")(settings)
     if not isinstance(made, ModelClient):
         raise ConfigError(f"model provider {settings.provider!r} returned no ModelClient")
     return made
 
 
-def build_embedder(raw: Mapping[str, Any]) -> Embedder:
+def build_embedder(raw: Mapping[str, Any], *, client: Any = None, types: Any = None) -> Embedder:
     t = Table(raw, "embedder")
     provider = t.text("provider")
     options = {k: v for k, v in t.raw.items() if k != "provider"}
+    if provider == "gemini":
+        return GeminiEmbedder(options, client, types)
+    if provider in PROVIDERS:
+        raise ConfigError(f"{provider} has no embeddings API; use gemini or a factory")
     made = resolve(provider, group="impetus.embedders")(options)
     if not isinstance(made, Embedder):
         raise ConfigError(f"embedder provider {provider!r} returned no Embedder")

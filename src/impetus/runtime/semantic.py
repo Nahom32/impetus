@@ -25,9 +25,13 @@ Example::
     refs = ["split"]
 
     [model]
-    provider = "anthropic"
-    model = "claude-opus-5-5"
+    provider = "anthropic"              # or "minimax", "gemini", or module:factory
+    model = "claude-opus-5-5"           # defaults per provider
     unit = "model_tokens"
+
+    [embedder]                          # for similarity and the matcher
+    provider = "gemini"                 # or module:factory
+    model = "gemini-embedding-2"
 """
 
 import re
