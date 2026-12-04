@@ -141,6 +141,8 @@ class RuleArbiter:
             else sorted(snapshot.objectives.values(), key=lambda o: (-o.priority, o.id))
         )
         for objective in objectives:
+            if objective.concluded:
+                continue
             goals = snapshot.goals_for(objective.id)
             pending = [w for w in waiting if w.goal.objective_id == objective.id]
             running = [g for g in goals if g.outstanding_jobs]

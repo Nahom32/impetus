@@ -201,6 +201,31 @@ class Authority:
         _require_text("principal", self.principal)
 
 
+class ConclusionKind(StrEnum):
+    DELIVERED = "delivered"
+    """The objective's checks passed and the result was delivered."""
+    PARTIAL = "partial"
+    """Every remaining path exceeded the budget; the useful partial result was delivered."""
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+    """The deadline passed first."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Conclusion:
+    """How and when an objective ended. A concluded objective takes no more work."""
+
+    kind: ConclusionKind
+    at: datetime
+    note: str
+    unresolved: tuple[str, ...] = ()
+    """For a partial delivery: what was left out and what resolving it would take."""
+
+    def __post_init__(self) -> None:
+        _require_aware("at", self.at)
+        _require_text("note", self.note)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Objective:
     """An authorized outcome that goals serve, with its budget and priority."""
@@ -217,6 +242,8 @@ class Objective:
     deadline: datetime | None = None
     permitted_capabilities: frozenset[str] | None = None
     """Capabilities goals under this objective may use; ``None`` permits any."""
+    conclusion: Conclusion | None = None
+    """Set once the objective is delivered, cancelled, or expired."""
 
     def __post_init__(self) -> None:
         _require_text("desired_outcome", self.desired_outcome)
@@ -225,6 +252,10 @@ class Objective:
 
     def permits(self, capability: str) -> bool:
         return self.permitted_capabilities is None or capability in self.permitted_capabilities
+
+    @property
+    def concluded(self) -> bool:
+        return self.conclusion is not None
 
 
 # -------------------------------------------------------------------- proposals

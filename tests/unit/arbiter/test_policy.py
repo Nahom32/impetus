@@ -9,6 +9,8 @@ from impetus.core.ids import DecisionId, EventId, GoalId, JobId, ObjectiveId
 from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import Arbiter
 from impetus.core.records import (
+    Conclusion,
+    ConclusionKind,
     Decision,
     DecisionAction,
     Event,
@@ -249,3 +251,16 @@ def test_stopping_rule_without_a_known_trigger_objective(
     )
     assert decision.action is DecisionAction.DELIVER
     assert decision.objective_id == OBJ
+
+
+# ------------------------------------------------------------ concluded objectives
+
+
+def test_concluded_objectives_take_no_more_work() -> None:
+    done = obj(conclusion=Conclusion(kind=ConclusionKind.DELIVERED, at=NOW, note="delivered"))
+    ready = goal("ready", GoalState.READY)
+    decision = decide(
+        snapshot(ready, goal("a", GoalState.SATISFIED), objectives=(done,)), proposal()
+    )
+    assert decision.action is DecisionAction.WAIT
+    assert decision.alternatives == ()

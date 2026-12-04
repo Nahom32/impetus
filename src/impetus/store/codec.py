@@ -19,6 +19,8 @@ from impetus.core.records import (
     Alternative,
     Authority,
     AuthorityKind,
+    Conclusion,
+    ConclusionKind,
     Event,
     EventKind,
     Evidence,
@@ -228,6 +230,7 @@ def encode_objective(objective: Objective) -> JSON:
         "created_at": encode_time(objective.created_at),
         "deadline": encode_optional_time(objective.deadline),
         "permitted_capabilities": None if permitted is None else sorted(permitted),
+        "conclusion": _encode_conclusion(objective.conclusion),
     }
 
 
@@ -246,6 +249,29 @@ def decode_objective(data: JSON) -> Objective:
         created_at=decode_time(data["created_at"]),
         deadline=decode_optional_time(data["deadline"]),
         permitted_capabilities=None if permitted is None else frozenset(permitted),
+        conclusion=_decode_conclusion(data.get("conclusion")),
+    )
+
+
+def _encode_conclusion(conclusion: Conclusion | None) -> JSON | None:
+    if conclusion is None:
+        return None
+    return {
+        "kind": conclusion.kind.value,
+        "at": encode_time(conclusion.at),
+        "note": conclusion.note,
+        "unresolved": list(conclusion.unresolved),
+    }
+
+
+def _decode_conclusion(data: JSON | None) -> Conclusion | None:
+    if data is None:
+        return None
+    return Conclusion(
+        kind=ConclusionKind(data["kind"]),
+        at=decode_time(data["at"]),
+        note=data["note"],
+        unresolved=tuple(data["unresolved"]),
     )
 
 

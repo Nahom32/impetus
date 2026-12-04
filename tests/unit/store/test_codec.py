@@ -7,6 +7,8 @@ from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.ids import AttemptId, DedupKey, EventId, GoalId, JobId, ObjectiveId
 from impetus.core.records import (
     Alternative,
+    Conclusion,
+    ConclusionKind,
     Event,
     EventKind,
     Objective,
@@ -87,11 +89,25 @@ def test_outcome_event() -> None:
     [
         objective(),
         objective(deadline=NOW + timedelta(hours=1), permitted_capabilities=frozenset({"a"})),
+        objective(
+            conclusion=Conclusion(
+                kind=ConclusionKind.PARTIAL,
+                at=NOW,
+                note="delivered the comparable subset",
+                unresolved=("run C uses another split; a rerun needs 4 gpu_hours",),
+            )
+        ),
     ],
 )
 def test_objective(obj: Objective) -> None:
     encoded = codec.encode_objective(obj)
     assert codec.decode_objective(roundtrip_json(encoded)) == obj
+
+
+def test_objectives_saved_before_conclusions_decode_as_open() -> None:
+    encoded = codec.encode_objective(objective())
+    del encoded["conclusion"]
+    assert codec.decode_objective(encoded).conclusion is None
 
 
 @pytest.mark.parametrize(
