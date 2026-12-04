@@ -9,14 +9,13 @@ from impetus.arbiter.candidates import Candidate
 from impetus.arbiter.ranking import Assessed, Tier
 from impetus.arbiter.switching import SwitchingPolicy
 from impetus.arbiter.urgency import Threat
-from impetus.core.ids import JobId
 from impetus.core.lifecycle import GoalState
 from tests.factories import goal
 from tests.unit.arbiter.test_ranking import Option
 
 
-def active(option: Option, *, jobs: bool = False) -> Assessed:
-    """``option`` as the active goal, optionally with a job running."""
+def active(option: Option) -> Assessed:
+    """``option`` as the active goal."""
     base = option.assessed()
     running = goal(
         "active",
@@ -24,7 +23,6 @@ def active(option: Option, *, jobs: bool = False) -> Assessed:
         objective_id=base.candidate.objective.id,
         target_outcome=option.outcome,
         unlocks=base.candidate.unlocks,
-        outstanding_jobs=frozenset({JobId("job_1")}) if jobs else frozenset(),
     )
     candidate = Candidate(base.candidate.objective, running)
     return replace(base, verdict=Verdict(candidate, base.cost))
@@ -33,43 +31,22 @@ def active(option: Option, *, jobs: bool = False) -> Assessed:
 POLICY = SwitchingPolicy()
 
 CASES = {
-    "higher priority interrupts": (Option("cur"), Option("new", priority=2), False, True),
+    "higher priority interrupts": (Option("cur"), Option("new", priority=2), True),
     "deadline threat interrupts": (
         Option("cur"),
         Option("new", threat=Threat.THREATENED, slack=5),
-        False,
         True,
     ),
-    "two more deliverables interrupt": (Option("cur"), Option("new", unlocks=2), False, True),
-    "one more deliverable does not": (Option("cur"), Option("new", unlocks=1), False, False),
-    "cheaper never interrupts": (Option("cur", cost=9), Option("new", cost=0.1), False, False),
-    "a tie never interrupts": (Option("cur"), Option("new"), False, False),
-    "running jobs: priority still interrupts": (
-        Option("cur"),
-        Option("new", priority=2),
-        True,
-        True,
-    ),
-    "running jobs: threat still interrupts": (
-        Option("cur"),
-        Option("new", threat=Threat.THREATENED, slack=5),
-        True,
-        True,
-    ),
-    "running jobs: unlocks no longer interrupt": (
-        Option("cur"),
-        Option("new", unlocks=5),
-        True,
-        False,
-    ),
+    "two more deliverables interrupt": (Option("cur"), Option("new", unlocks=2), True),
+    "one more deliverable does not": (Option("cur"), Option("new", unlocks=1), False),
+    "cheaper never interrupts": (Option("cur", cost=9), Option("new", cost=0.1), False),
+    "a tie never interrupts": (Option("cur"), Option("new"), False),
 }
 
 
-@pytest.mark.parametrize(
-    ("current", "challenger", "jobs", "switch"), CASES.values(), ids=CASES.keys()
-)
-def test_hysteresis(current: Option, challenger: Option, jobs: bool, switch: bool) -> None:
-    decision = POLICY.decide(active(current, jobs=jobs), challenger.assessed())
+@pytest.mark.parametrize(("current", "challenger", "switch"), CASES.values(), ids=CASES.keys())
+def test_hysteresis(current: Option, challenger: Option, switch: bool) -> None:
+    decision = POLICY.decide(active(current), challenger.assessed())
     assert decision.switch is switch
 
 
@@ -86,9 +63,6 @@ def test_reasons() -> None:
 
     cheap = POLICY.decide(active(Option("cur", cost=5)), Option("new", cost=1).assessed())
     assert cheap.reason.startswith("keeping 'cur': 'new' leads only on cost (")
-
-    busy = POLICY.decide(active(Option("cur"), jobs=True), Option("new", unlocks=3).assessed())
-    assert busy.reason.endswith("not enough to interrupt it while its jobs are running")
 
 
 def test_policy_is_configurable() -> None:

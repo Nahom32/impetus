@@ -77,6 +77,10 @@ def gather(
 ) -> tuple[list[Candidate], list[Waiting]]:
     """Runnable goals plus new proposals, and the open goals that must wait.
 
+    An Active goal with jobs running is waiting on an external event, so it is
+    listed as waiting: other work can run meanwhile, and the commitment manager
+    blocks it on its jobs.
+
     Concluded objectives take no more work, so their goals and proposals are
     left out entirely.
     """
@@ -94,7 +98,10 @@ def gather(
     for goal in sorted(snapshot.open_goals(), key=lambda g: g.id):
         if snapshot.objective(goal.objective_id).concluded:
             continue
-        if goal.state in RUNNABLE:
+        if goal.state is GoalState.ACTIVE and goal.outstanding_jobs:
+            jobs = ", ".join(sorted(goal.outstanding_jobs))
+            waiting.append(Waiting(goal, f"active; waiting on its running jobs ({jobs})"))
+        elif goal.state in RUNNABLE:
             candidates.append(
                 Candidate(snapshot.objective(goal.objective_id), goal, by_goal.get(goal.id))
             )

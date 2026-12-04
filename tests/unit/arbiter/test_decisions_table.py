@@ -132,14 +132,8 @@ ROWS = {
         active=running(),
         deadline_in=60,
     ),
-    "keep while jobs run: unlocks": Row(
-        (p("validate runs", unlocks=5),), DecisionAction.CONTINUE, "cur", active=running(jobs=True)
-    ),
-    "switch while jobs run: priority": Row(
-        (p("fix outage", priority_obj=True),),
-        DecisionAction.DISPATCH,
-        "fix outage",
-        active=running(jobs=True),
+    "an active goal waiting on its job frees the foreground": Row(
+        (p("tidy logs"),), DecisionAction.DISPATCH, "tidy logs", active=running(jobs=True)
     ),
     # worked example
     "validate while the third run is queued": Row(
