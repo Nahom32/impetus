@@ -1,7 +1,9 @@
-"""The evaluation suite: the research comparison in several shapes.
+"""The evaluation suite, in two domains.
 
-Every scenario uses the research pack with a 10 GPU-hour budget, explainer
-runs that cost 3 GPU hours each, and checks that cost only time.
+Research scenarios use the research pack with a 10 GPU-hour budget, explainer
+runs that cost 3 GPU hours each, and checks that cost only time. Support
+scenarios use the support pack with a budget of 20 credits; asking the
+customer for logs takes hours, and a sandbox reproduction costs 15 credits.
 """
 
 from collections.abc import Mapping
@@ -157,10 +159,147 @@ WORKED_EXAMPLE_WITH_CRASH = Scenario(
     expected="the comparable subset, as without the crash",
 )
 
+# ------------------------------------------------------------------- support
+
+TICKET = ObjectiveId("obj_ticket")
+REQUEST_LOGS = "request diagnostic logs"
+SEARCH = "search known issues"
+DIAGNOSE = "diagnose the problem from the logs"
+WORKAROUND_KB17 = "send the workaround for KB-17"
+FIX = "send the fix: upgrade to 2.4"
+
+
+def support_config() -> Mapping[str, Any]:
+    return {
+        "objectives": [
+            {
+                "id": TICKET,
+                "outcome": "resolve ticket T-1: uploads crash on version 2.3",
+                "principal": "customer",
+                "scope": "the customer's upload problem",
+                "budget": {"credits": 20},
+            }
+        ],
+        "domain": {"pack": "impetus.domains.support"},
+    }
+
+
+def helpdesk(*, known_issue: bool, conclusive: bool, logs_after: int = 180) -> Script:
+    """How long things take and what they find. The customer sends logs after
+    ``logs_after`` minutes."""
+
+    def spec(outcome: str) -> JobSpec:
+        if outcome == REQUEST_LOGS:
+            return JobSpec(
+                latency=timedelta(minutes=logs_after),
+                usage=Usage(credits=1),
+                claim="the customer sent the upload logs",
+                data={"logs": "logs/upload.log", "error": "OOM in uploader"},
+            )
+        if outcome == SEARCH:
+            data: dict[str, object] = (
+                {"known_issue": "KB-17", "workaround": "split uploads under 2 GB"}
+                if known_issue
+                else {}
+            )
+            claim = "matches known issue KB-17" if known_issue else "no known issue matches"
+            return JobSpec(
+                latency=timedelta(minutes=10), usage=Usage(credits=1), claim=claim, data=data
+            )
+        if outcome == DIAGNOSE:
+            found: dict[str, object] = (
+                {"fix": "upgrade to 2.4"} if conclusive else {"reproduce": True}
+            )
+            claim = (
+                "the uploader buffers whole files" if conclusive else "the logs are inconclusive"
+            )
+            return JobSpec(
+                latency=timedelta(minutes=60), usage=Usage(credits=4), claim=claim, data=found
+            )
+        if outcome == "reproduce the problem in a sandbox":
+            return JobSpec(
+                latency=timedelta(minutes=120),
+                usage=Usage(credits=15),
+                claim="reproduced: the uploader buffers whole files",
+                data={"fix": "upgrade to 2.4"},
+            )
+        return JobSpec(
+            latency=timedelta(minutes=15), usage=Usage(credits=1), claim=f"{outcome}: done"
+        )
+
+    return spec
+
+
+def ticket_opened() -> Input:
+    def make(now: datetime) -> RawInput:
+        return UserRequest(
+            principal="customer",
+            text="uploads crash on version 2.3",
+            objective_id=TICKET,
+            message_id="ticket-T-1",
+        )
+
+    return Input(timedelta(0), make)
+
+
+def asks_for_feature(at: timedelta, feature: str) -> Input:
+    def make(now: datetime) -> RawInput:
+        return Observation(
+            source="helpdesk",
+            claim=f"the customer asks for {feature}",
+            observed_at=now,
+            data={"feature": feature},
+            objective_id=TICKET,
+            external_ref=f"message-{feature}",
+        )
+
+    return Input(at, make)
+
+
+TICKET_RESOLVED = Scenario(
+    name="ticket resolved",
+    description=(
+        "A crash report matching a known issue: send the workaround while the customer"
+        " gathers logs, then diagnose and send the fix."
+    ),
+    config=support_config(),
+    script=helpdesk(known_issue=True, conclusive=True),
+    inputs=(ticket_opened(),),
+    necessary=frozenset({REQUEST_LOGS, SEARCH, WORKAROUND_KB17, DIAGNOSE, FIX}),
+    expected="resolved, with the workaround sent before the logs arrive",
+)
+
+TICKET_WITH_CRASH = Scenario(
+    name="ticket resolved, crash while waiting for logs",
+    description="As 'ticket resolved', with the agent down an hour into the wait for logs.",
+    config=support_config(),
+    script=helpdesk(known_issue=True, conclusive=True),
+    inputs=(ticket_opened(),),
+    necessary=frozenset({REQUEST_LOGS, SEARCH, WORKAROUND_KB17, DIAGNOSE, FIX}),
+    crashes=(Crash(timedelta(minutes=60)),),
+    expected="resolved, without asking the customer for logs twice",
+)
+
+TICKET_OVER_BUDGET = Scenario(
+    name="ticket needing a reproduction",
+    description=(
+        "No known issue and inconclusive logs; the sandbox reproduction costs more than is"
+        " left, and the customer also asks for a feature."
+    ),
+    config=support_config(),
+    script=helpdesk(known_issue=False, conclusive=False),
+    inputs=(ticket_opened(), asks_for_feature(timedelta(minutes=30), "dark mode")),
+    necessary=frozenset({REQUEST_LOGS, SEARCH, DIAGNOSE}),
+    expected="partial: what was found, with the reproduction and its cost stated",
+)
+
 SUITE: tuple[Scenario, ...] = (
     SINGLE,
     THREE_AGREEING,
     WORKED_EXAMPLE,
     THREE_WITH_CRASHES,
     WORKED_EXAMPLE_WITH_CRASH,
+    TICKET_RESOLVED,
+    TICKET_WITH_CRASH,
+    TICKET_OVER_BUDGET,
 )

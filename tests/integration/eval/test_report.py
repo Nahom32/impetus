@@ -13,7 +13,7 @@ def test_the_report_tabulates_both_systems_per_scenario() -> None:
     assert report.startswith("# Evaluation: impetus against a persistent task queue")
     assert "| impetus | 2 of 2 | 0 | 0 | 0 |" in report
     assert "| task queue | 1 of 2 | 1 | 0 | 1 |" in report
-    assert "## worked example" in report
+    assert "## worked example (research)" in report
     assert (
         "| impetus | partial, gaps stated | yes | 6 | 0 | 9 gpu_hours of 10 gpu_hours | 0 | n/a"
         " | 4 h 30 min | 14 |"
@@ -41,5 +41,5 @@ def test_impetus_eval_writes_the_report(tmp_path: Path, capsys: pytest.CaptureFi
     assert main(["eval", "--output", str(target)]) == 0
     assert capsys.readouterr().out == f"wrote {target}\n"
     text = target.read_text()
-    assert "## three runs, two crashes" in text
+    assert "## three runs, two crashes (research)" in text
     assert "The agent process is down at 30 min for 10 min, at 3 h 20 min for 10 min." in text
