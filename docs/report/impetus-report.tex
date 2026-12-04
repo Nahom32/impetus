@@ -1,0 +1,1091 @@
+\documentclass[11pt,a4paper]{article}
+
+% ------------------------------------------------------------------ packages
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+
+\definecolor{ink}{HTML}{1F2A44}
+\definecolor{accent}{HTML}{2E6DB4}
+\definecolor{soft}{HTML}{EAF1FA}
+\definecolor{warm}{HTML}{FBEFE3}
+\definecolor{good}{HTML}{2E7D32}
+\definecolor{bad}{HTML}{B23A3A}
+
+\hypersetup{colorlinks=true,linkcolor=accent,citecolor=accent,urlcolor=accent}
+\titleformat{\section}{\normalfont\Large\bfseries\color{ink}}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{ink}}{\thesubsection}{1em}{}
+\titleformat{\subsubsection}{\normalfont\normalsize\bfseries\color{ink}}{\thesubsubsection}{1em}{}
+\captionsetup{font=small,labelfont={bf,color=ink},margin=0.5cm}
+\setlist{itemsep=2pt,topsep=4pt}
+\emergencystretch=3em
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{ink}Impetus: Architecture and Evaluation}
+\fancyhead[R]{\small\color{ink}Technical Report}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcommand{\impetus}{\textsc{Impetus}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\msd}[2]{#1\,{\scriptsize$\pm$\,#2}}
+\newcommand{\yes}{\textcolor{good}{yes}}
+\newcommand{\no}{\textcolor{bad}{\textbf{no}}}
+
+\tikzset{
+  mod/.style={draw=ink,thick,rounded corners=3pt,fill=soft,minimum width=3.3cm,minimum height=0.95cm,align=center,font=\small},
+  ext/.style={draw=ink,thick,dashed,rounded corners=3pt,fill=warm,minimum width=3.3cm,minimum height=0.95cm,align=center,font=\small},
+  flow/.style={-{Stealth[length=2.2mm]},thick,draw=ink},
+  lbl/.style={font=\scriptsize,fill=white,inner sep=1pt},
+  state/.style={draw=ink,thick,rounded corners=8pt,fill=soft,minimum width=2.2cm,minimum height=0.8cm,font=\small},
+  term/.style={draw=ink,very thick,rounded corners=8pt,fill=warm,minimum width=2.2cm,minimum height=0.8cm,font=\small},
+}
+
+% ------------------------------------------------------------------ title
+\title{\color{ink}\textbf{Impetus: A Durable Motivation Layer for Tool-Using Agents}\\[0.4em]
+\large Architecture, Experimental Evaluation, and Implications for Harness Engineering}
+\author{Nahom Senay}
+\date{Technical Report\\December 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent
+Tool-using language-model agents are increasingly deployed inside long-running
+\emph{harnesses} (``claws'') that call tools, wait on external jobs, survive
+restarts, and spend real budgets. Such agents must repeatedly decide \emph{which}
+goal deserves attention: what to start, continue, suspend, defer, or abandon,
+and when to stop. Current harnesses typically answer this implicitly, with a
+first-in-first-out task list and a model prompted to ``keep going''.
+This report presents \impetus{}, a motivation layer that makes the decision
+explicit, auditable, and durable. \impetus{} separates \emph{reasons to act}
+(motive plugins) from \emph{ways to act} (capabilities), arbitrates between
+candidate goals with an explicit policy (admission, deadline urgency, deliverables
+unlocked, and switching hysteresis), and commits each decision together with its
+dispatch requests in a single transaction, so that a crash never causes work to be
+executed twice. The host planner remains responsible for \emph{how} each goal
+is achieved.
+
+We evaluate \impetus{} against the same planner driving a persistent task queue,
+holding tools, motives, budgets, and completion criteria constant, across two
+domains (comparative ML research and customer support) and eight scenarios that
+include crash injection. In a deterministic simulation \impetus{} produced 8 of 8
+valid deliveries with no unnecessary tool calls, duplicates, or budget overruns,
+against 4 of 8 for the queue. In an evaluation with a real language model
+(MiniMax M3 on ASI:Cloud, three samples per scenario) acting as interpreter, world
+simulator, and finally as the tool-using planner itself, \impetus{} succeeded in
+every sample of every planner scenario, while the queue failed every sample of the
+research scenarios that involved a data conflict or crashes, and one sample in
+three of each support scenario. The evaluation also surfaced six defects in the
+measurement harness and in \impetus{} itself, which we report as lessons for
+harness engineering. We conclude with the limits of the evidence and a programme
+of future work.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =================================================================== 1
+\section{Introduction}
+\label{sec:intro}
+
+A tool-using agent spends most of its life between tool calls. A training run is
+queued; a customer has been asked for logs; a search has returned something
+unexpected; the budget is two-thirds spent. At each such moment the agent must
+decide what deserves its attention next. Should it validate the results it has
+while the slowest run is still going? Is a newly discovered method worth adding
+to the comparison, or does it consume budget the requested comparison needs? Is
+it time to deliver a partial result and state what is missing? These are
+questions of \emph{motivation and commitment}, not of planning: they concern
+\emph{which} goal to pursue, not \emph{how} to pursue it.
+
+Modern agent harnesses, the runtimes that wrap a language model with tools,
+memory, permissions, and scheduling, are now a recognised engineering
+discipline in their own right
+\cite{zhong2026harness,guo2026survey,barbaste2026harness}. Open personal-agent
+harnesses in the OpenClaw family (``claws'') run continuously, receive events
+from many channels, and invoke tools with real side effects
+\cite{li2026defensible,zhu2026semaclaw}. Yet the decision of what to work on is
+usually left to two mechanisms: an ordered task list and the model's own
+judgement in context. The first is blind to evidence, deadlines, and budgets;
+the second is not durable, not auditable, and not reproducible.
+
+\impetus{} is a motivation layer that sits between a harness's event sources and
+its planner. It owns goals, their lifecycle, budgets, and the decision of what
+to work on; the host planner owns execution. This report makes four
+contributions:
+
+\begin{enumerate}
+  \item \textbf{An architecture} (\cref{sec:arch}) that separates motives from
+  capabilities, arbitrates with an explicit and traceable policy, and achieves
+  exactly-once execution across crashes by committing decisions and dispatch
+  requests atomically and reconciling with the executor on restart.
+  \item \textbf{A controlled evaluation methodology} (\cref{sec:method}) that
+  compares \impetus{} with the same planner on a persistent task queue, in two
+  domains, with crash injection, and at four depths of realism: a deterministic
+  simulation, then a language model as interpreter, as world simulator, and as
+  the planner itself, with every model reply recorded so that results replay
+  deterministically.
+  \item \textbf{Results and their implications} (\cref{sec:results,sec:discussion})
+  showing where explicit arbitration pays off (long, crash-prone, or
+  conflict-laden tasks) and where it does not (short, linear tasks, where it adds
+  decisions but no benefit).
+  \item \textbf{Lessons for harness engineering} (\cref{sec:findings}): six
+  defects that only a live evaluation exposed, several of which would silently
+  have changed the conclusions.
+\end{enumerate}
+
+% =================================================================== 2
+\section{Background and Related Work}
+\label{sec:related}
+
+\paragraph{Intention and commitment.}
+The view that rational agents need \emph{intentions}, which are commitments that
+constrain further deliberation, originates with Bratman's theory of practical
+reasoning \cite{bratman1987intention} and was formalised by Cohen and Levesque
+as ``choice with commitment'' \cite{cohen1990intention}. The
+belief--desire--intention (BDI) architecture operationalised these ideas
+\cite{rao1995bdi,wooldridge2000reasoning}. Kinny and Georgeff showed
+empirically that the right degree of commitment depends on how quickly the world
+changes: agents that reconsider too often waste effort, and agents that
+reconsider too rarely pursue obsolete goals \cite{kinny1991commitment}.
+\impetus{}'s switching hysteresis (\cref{sec:arbiter}) is a direct descendant
+of this result: the active goal is retained unless a challenger's advantage
+exceeds the cost of interruption.
+
+\paragraph{Goal reasoning.}
+Goal reasoning studies agents that formulate, select, and revise their own goals
+in response to unexpected events \cite{aha2018goal}. \impetus{} adopts this
+stance but narrows it: goals are always proposed under a user-authorised
+\emph{objective}, with an explicit budget and scope, so that self-directed work
+never escapes what a principal has sanctioned. Its \emph{motives} are domain
+reasons to act, in the spirit of computational accounts of motivation
+\cite{oudeyer2007intrinsic}, but they are extrinsic: they are triggered by
+evidence relevant to the objective, not by novelty or curiosity.
+
+\paragraph{Language-model agents.}
+ReAct interleaves reasoning with tool calls \cite{yao2023react}; Toolformer
+learns when to call tools \cite{schick2023toolformer}; Reflexion adds verbal
+self-critique across attempts \cite{shinn2023reflexion}. Generative agents
+\cite{park2023generative} and Voyager \cite{wang2023voyager} add memory,
+reflection, and skill libraries for long-horizon behaviour. CoALA
+\cite{sumers2024coala} organises these designs into a cognitive architecture
+with memory, action space, and a decision procedure, and surveys catalogue the
+wider design space \cite{wang2024survey}. In these systems the decision of what
+to do next is largely made inside the model's context window. \impetus{} moves
+the \emph{selection among goals} out of the context window into a durable,
+inspectable component, while leaving the \emph{achievement} of each goal to the
+model.
+
+\paragraph{Harness engineering.}
+SWE-agent demonstrated that the interface between model and environment, the
+agent--computer interface, materially changes task success
+\cite{yang2024sweagent}. Recent work names the runtime around the model the
+\emph{harness} and studies it directly. Zhong and Zhu frame software-agent
+capability as a property of a model--harness--environment system and identify
+eleven harness responsibilities \cite{zhong2026harness}. Guo et al.\ decompose
+the execution harness into observation, context, control, action, state, and
+verification \cite{guo2026survey}. Barbaste et al.\ study the source code of
+eleven coding-agent harnesses and catalogue recurring design patterns
+\cite{barbaste2026harness}. Claw-style personal-agent harnesses raise the stakes:
+they act continuously and with authority, which makes their control loops a
+security concern \cite{li2026defensible}, and harness engineering has been
+proposed as the route to general-purpose personal agents \cite{zhu2026semaclaw}.
+In the vocabulary of these works, \impetus{} is a \emph{control and state}
+component: it decides which goal the harness's loop serves, and it holds the
+durable state that makes that decision survive restarts.
+
+\paragraph{Durable execution.}
+Exactly-once effects in the presence of crashes are classically obtained by
+recording intent durably before acting and making actions idempotent by a stable
+key \cite{helland2007life}; long-running activities are structured as sequences
+of steps with compensations \cite{garciamolina1987sagas}. \impetus{} applies
+these ideas to agent goals: a decision and its dispatch requests commit in one
+transaction (a transactional outbox), attempts carry stable identifiers, and
+every inbound event is applied at most once.
+
+\paragraph{Evaluating agents.}
+Benchmarks such as AgentBench measure end-to-end task success across environments
+\cite{liu2024agentbench}, and language models are increasingly used as judges
+where automatic checks cannot decide \cite{zheng2023judging}. Our evaluation
+differs in what it holds constant: it compares two \emph{control} policies
+around one fixed planner, rather than comparing models.
+
+% =================================================================== 3
+\section{Design Principles}
+\label{sec:principles}
+
+\begin{enumerate}[label=\textbf{P\arabic*.}]
+  \item \textbf{Which, not how.} \impetus{} decides which goal to start, continue,
+  suspend, or close. The host planner decides how to achieve the selected goal.
+  The first version assumes one foreground goal and any number of outstanding
+  tool jobs.
+  \item \textbf{Reasons are separate from abilities.} A \emph{capability} plugin
+  gives the agent a way to act; a \emph{motive} plugin gives it a reason to act.
+  Installing a paper-search provider exposes search to the planner; an
+  evidence-checking motive may propose a search when two sources disagree on a
+  claim central to the deliverable.
+  \item \textbf{Every decision is explained.} Each decision records its trigger,
+  every alternative considered, why each was selected, ranked lower, or excluded,
+  and the budget at the time. An urgency estimate must name a consequence
+  (``validation takes 45 minutes and the report is due in an hour; delaying by
+  more than 15 minutes jeopardises delivery'').
+  \item \textbf{Durability before action.} State changes and the requests they
+  imply are committed together; nothing is sent until the commit succeeds, and
+  nothing is sent twice.
+  \item \textbf{Budgets are reserved, not hoped for.} Capacity for running jobs is
+  reserved before new work is admitted, and settled against actual usage.
+  \item \textbf{Honest stopping.} Deliver when the objective's checks pass; wait
+  while an outstanding job can still enable progress; otherwise deliver the useful
+  partial result and state exactly what is unresolved and why.
+  \item \textbf{Modularity enforced, not hoped for.} Module boundaries are checked
+  mechanically, so that a second domain can reuse the core unchanged.
+\end{enumerate}
+
+% =================================================================== 4
+\section{Architecture}
+\label{sec:arch}
+
+\Cref{fig:arch} shows the components and the flow of one decision round. Each
+component is a separate Python package. They share only the record types and
+protocols in \code{core}, and only the composition root \code{runtime} wires
+them together.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+  % column 1: the decision pipeline; column 2: deliberation; column 3: abilities and the host
+  \node[ext] (src) at (0,0)     {Users, tools,\\timers, callbacks};
+  \node[mod] (ev)  at (0,-1.7)  {Event adapter};
+  \node[mod] (gs)  at (0,-3.4)  {Goal store\\{\scriptsize SQLite, unit of work}};
+  \node[mod] (cm)  at (0,-5.1)  {Commitment manager};
+  \node[mod] (ex)  at (0,-6.8)  {Execution adapter};
+  \node[mod] (mo)  at (5.0,-3.4) {Motive plugins};
+  \node[mod] (ar)  at (5.0,-5.1) {Arbiter};
+  \node[ext] (sk)  at (9.6,-1.7) {Function and\\instruction skills};
+  \node[mod] (cap) at (9.6,-3.4) {Capability registry};
+  \node[ext] (host) at (9.6,-6.8) {Host planner and\\executor (harness)};
+
+  \draw[flow] (src) -- (ev);
+  \draw[flow] (ev) -- node[lbl,right]{apply once} (gs);
+  \draw[flow] (gs) -- node[lbl,above]{event + snapshot} (mo);
+  \draw[flow] (mo) -- node[lbl,right]{proposals} (ar);
+  \draw[flow] (sk) -- node[lbl,right]{register} (cap);
+  \draw[flow] (cap) |- node[lbl,pos=0.3,left]{feasibility, cost} (ar.east);
+  \draw[flow] (ar) -- node[lbl,above]{decision} (cm);
+  \draw[flow] ([xshift=-6mm]cm.north) -- node[lbl,left]{transitions} ([xshift=-6mm]gs.south);
+  \draw[flow] (cm) -- node[lbl,right]{dispatch (outbox)} (ex);
+  \draw[flow] (ex) -- node[lbl,above]{brief, allowance} (host);
+  \draw[flow] (cap.east) -- ++(0.45,0) |- node[lbl,pos=0.25,right]{skill definitions} (host.east);
+  \draw[flow] (host.south) -- ++(0,-0.6) -| node[lbl,pos=0.25,below]{progress, outcomes, actual cost} ($(src.west)+(-0.4,0)$) -- (src.west);
+\end{tikzpicture}
+\caption{Components of \impetus{} (shaded) and the host harness (dashed). One
+round: an event is applied to the goal store; subscribed motives see the event and
+a read-only snapshot and propose goals; the arbiter, which reads current commitments
+from the same snapshot, admits, ranks, and decides; the
+commitment manager persists the resulting transitions and dispatch requests in one
+transaction; the execution adapter sends them after commit. Outcomes return as
+events.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Core records}
+
+All records are immutable values (\cref{tab:records}). Two identities are central.
+A proposal's \emph{deduplication key} is derived from its objective and target
+outcome, so the same work proposed by different motives, or proposed again later,
+merges into one goal while keeping all its evidence. An \emph{attempt identifier}
+(\code{goal\_id/attempt-n}) names one execution of a goal; executors must treat it
+as an idempotency key.
+
+\begin{table}[t]
+\centering\small
+\caption{Core records and the information each must carry.}
+\label{tab:records}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Record & Required information \\
+\midrule
+Objective & Principal who authorised it, scope, desired outcome, priority, budget, optional deadline \\
+Proposal & Objective, deduplication key, target outcome, triggering evidence, success check, expected benefit, required capability, estimated cost, deliverables it unlocks \\
+Goal & Identifier, lifecycle state, dependencies, reserved allowance, checkpoint, wake conditions, outstanding jobs, attempts, closure reason \\
+Decision & Trigger, action, alternatives with reasons for selection or exclusion, budget at decision time, rationale \\
+Event & Stable identifier, kind, provenance, payload or outcome (goal, attempt, status, evidence, cumulative usage) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Goal lifecycle}
+
+Goals move through the states of \cref{fig:lifecycle}. The transition table is
+data, and every illegal transition raises. Closing requires a reason:
+\emph{cancelled}, \emph{expired}, \emph{failed} (no remaining attempt can satisfy
+the goal), or \emph{partial delivery}. A late callback for a Satisfied or Closed
+goal settles its cost without reopening it.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+  \node[state] (c)  at (0,0)     {Candidate};
+  \node[state] (r)  at (3.5,0)   {Ready};
+  \node[state] (a)  at (8.1,0)   {Active};
+  \node[term]  (s)  at (11.6,0)  {Satisfied};
+  \node[state] (b)  at (5.8,1.9)  {Blocked};
+  \node[state] (su) at (5.8,-1.9) {Suspended};
+  \node[term]  (cl) at (0,-1.9)  {Closed};
+
+  \draw[flow] (c) -- node[lbl,above]{admitted} (r);
+  \draw[flow] (r) -- node[lbl,above]{selected} (a);
+  \draw[flow] (a) -- node[lbl,above]{check passes} (s);
+  \draw[flow] (a) -- node[lbl,above right]{waits on its job} (b);
+  \draw[flow] (b) -- node[lbl,above left]{job finishes} (r);
+  \draw[flow] (a) -- node[lbl,below right]{interrupted} (su);
+  \draw[flow] (su) -- node[lbl,below left]{wake} (r);
+  \draw[flow] (r.south) .. controls (4.0,-4.6) and (11.1,-4.6) .. node[lbl,below,pos=0.75]{woken, result already passes} (s.south);
+  \draw[flow,dashed] (c) -- (cl);
+  \node[font=\scriptsize,align=center,below=1mm of cl] {from any open state:\\cancel, expire, fail,\\partial delivery};
+\end{tikzpicture}
+\caption{Goal lifecycle. The terminal states (Satisfied, Closed) admit no further transitions.
+Any open state may move to Closed with a closure reason (dashed). A goal woken
+because its job finished moves directly to Satisfied if the result already passes
+its completion check.}
+\label{fig:lifecycle}
+\end{figure}
+
+\subsection{Event adapter}
+
+The event adapter normalises user requests, observations, executor callbacks,
+timers, and cancellations into typed events with provenance and a stable
+identifier. An \emph{apply-once guard} rejects any identifier already processed,
+so redelivered, duplicated, or out-of-order callbacks are harmless. Applying an
+event updates evidence and actual usage and wakes goals whose wake conditions it
+satisfies; it never chooses what to do next. Executors report \emph{cumulative}
+usage per attempt, which is settled exactly once, when the attempt's final outcome
+arrives.
+
+\subsection{Goal store and unit of work}
+
+The goal store holds objectives, goals, dependencies, checkpoints, evidence,
+reservations, decisions, events, and pending dispatch and cancellation requests.
+An in-memory store and a SQLite store pass one shared contract-test suite. Every
+round runs in one \emph{unit of work}: lifecycle transitions, the decision record,
+and the dispatch requests it implies are committed atomically, which is the
+transactional-outbox pattern \cite{helland2007life}. Snapshots are consistent within
+a transaction and read-only to motives.
+
+\subsection{Motives and semantic interpretation}
+
+A motive implements \code{propose(event, snapshot)} and subscribes to event kinds.
+Two motives are built in: \emph{resolve blocker}, which proposes work that can
+unblock a waiting goal, and \emph{evidence check}, which proposes reconciling
+evidence that disagrees on a fact the deliverable depends on. Domain packs add
+their own. Proposals with the same deduplication key merge.
+
+Free text (a colleague's note, a customer's message) is turned into structured
+observations by \emph{interpreters}, which run after the raw event is recorded so
+that an interpreter failure never loses an event. Interpreters can be layered:
+rules and regular expressions first, then embedding similarity against known
+patterns, and a language model only when the cheaper layers are not confident.
+Each interpretation is stored under an identifier derived from the interpreter,
+its version, and the source event, so replays and restarts reuse it instead of
+calling the model again, and model usage is charged to the objective's budget.
+
+\subsection{Capability registry}
+
+Skills are registered with a kind (function or instruction), required
+permissions, preconditions, and a cost estimate. The registry answers whether a
+proposal's capability exists, is permitted by the objective, is granted to the
+agent, and is ready, and it exposes skill definitions to the host planner.
+Capabilities that need approval (\code{user\_approval}, \code{product\_approval})
+are how domain packs \emph{defer} work: such work is reported but never runs
+without the approval.
+
+\subsection{Arbiter}
+\label{sec:arbiter}
+
+The arbiter is a pluggable policy. The rule-based policy proceeds as in
+\cref{alg:round}.
+
+\begin{algorithm}[t]
+\caption{One decision round of the rule-based arbiter.}
+\label{alg:round}
+\small
+\begin{algorithmic}[1]
+\Require trigger event $e$, snapshot $S$, proposals $P$ from subscribed motives
+\If{an objective's own delivery check passes in $S$}
+  \State \Return \textsc{Deliver} \Comment{optional extras never hold up a result}
+\EndIf
+\State $C \gets$ runnable goals in $S$ $\cup$ merged proposals $P$
+\State $A \gets \{c \in C : \textsc{Admit}(c)\}$ \Comment{scope, capability, prerequisites, budget after reservations}
+\If{$A \neq \emptyset$}
+  \State rank $A$ by (priority, deadline threat and slack, deliverables unlocked, cost share, subject)
+  \State $b \gets$ best of $A$; \quad $g \gets$ active goal
+  \If{$g = \bot$} \Return \textsc{Dispatch}$(b)$ \EndIf
+  \If{$b = g$ \textbf{or} advantage$(b,g) \le$ interruption cost} \Return \textsc{Continue}$(g)$ \EndIf
+  \State \Return \textsc{Dispatch}$(b)$ \Comment{suspend $g$ with a checkpoint and wake condition}
+\EndIf
+\If{a job is running or a goal awaits a wake condition} \Return \textsc{Wait} \EndIf
+\If{every excluded path is over budget} \Return \textsc{DeliverPartial} \Comment{state each path and its cost}\EndIf
+\If{some goal is Satisfied \textbf{and} some goal failed} \Return \textsc{DeliverPartial} \Comment{state what failed}\EndIf
+\If{some goal is Satisfied} \Return \textsc{Deliver} \EndIf
+\State \Return \textsc{Wait}
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Admission.} A candidate is admitted only if its objective is in force,
+its capability is permitted, granted, and ready, its prerequisites hold, and the
+objective's remaining budget, after keeping back what running jobs may still need,
+covers its estimated cost. Every failed requirement becomes a recorded reason.
+
+\paragraph{Ranking.} Admitted candidates are compared lexicographically by
+(i)~the objective's priority, (ii)~time-critical threats to a deadline (less slack
+first), (iii)~the number of required deliverables the work unlocks, (iv)~estimated
+cost as a share of the budget, and (v)~a stable order so that ties are
+deterministic. Urgency is computed from the duration estimate and the deadline,
+and is expressed as a named consequence.
+
+\paragraph{Switching hysteresis.} Following the evidence that over-eager
+reconsideration is costly \cite{kinny1991commitment}, the best-ranked challenger
+replaces the active goal only if its advantage outweighs interruption: a higher
+priority or a more urgent deadline always justifies a switch, unlocking more
+deliverables does so only by a margin, and being cheaper never does. An active
+goal waiting on its own jobs is not a candidate; it is blocked on them, which
+frees the foreground for other work. This is the mechanism by which \impetus{}
+overlaps independent jobs.
+
+\paragraph{Stopping rule.} With nothing admissible, the arbiter waits while any job
+can still enable progress, delivers partially when every remaining path exceeds
+the budget or when a goal has failed after some work succeeded (stating the gaps),
+and otherwise delivers.
+
+\subsection{Commitment manager}
+
+The commitment manager turns decisions into lifecycle transitions. It adopts the
+selected proposal under the decision's goal identifier, and also adopts the other
+eligible proposals so they are not lost. It suspends the previous active goal with
+a checkpoint and a resumption condition, blocks goals on their jobs, and writes
+durable dispatch and cancellation requests. Before every decision it
+\emph{reviews} goals whose latest attempt has finished. A goal is Satisfied when
+its domain completion check passes on observable evidence, and Closed as failed
+when it has not passed after \code{max\_attempts} attempts (three by default).
+This review applies equally to the active goal and to goals woken back to Ready
+by a finished background job; see \cref{sec:findings} for why the distinction
+mattered. Allowances are reserved on activation, kept while any job runs, settled
+on final usage, and released when the goal is idle.
+
+\subsection{Execution adapter and recovery}
+
+The dispatcher sends pending requests only after the transaction that created them
+has committed, and marks each sent in a transaction of its own. Before sending, it
+asks the executor whether a job already exists for the attempt identifier; if so,
+the request is marked sent without being resent. On restart, \code{reconcile}
+re-sends what is pending, asks the executor about every attempt that was sent but
+has no final outcome, replays the final reports of jobs that finished while the
+agent was down, and reports unknown attempts as failed so the commitment manager
+can decide whether to retry. A crash at any point therefore leaves either a
+pending request that will be sent once or a job the executor already holds.
+
+Harnesses integrate through a small \code{Host} interface. \impetus{} sends a
+\emph{brief} (the goal, its success check, the capability to use, the spending
+limit, what is already known, and where an interrupted attempt left off), and the
+host reports progress, artifacts, and cumulative usage. Optional cancellation is
+durable, like dispatch. A reusable contract-test suite checks any adapter for
+idempotent submission, lookup after restart, stable report identifiers, cumulative
+usage, exactly one final report per attempt, and idempotent cancellation. A
+long-running server (\code{impetus serve}) accepts inputs and job updates over
+authenticated HTTP, with stable event identifiers so retries are safe.
+
+\subsection{Runtime, domain packs, and modularity}
+
+The runtime loop is: apply the event once, then in one transaction cancel (if
+asked), review, collect proposals, decide, and apply; then send pending requests and
+feed reports back as events. Configuration selects a domain pack, a bundle of
+skills, motives, and completion and delivery checks, and optionally enables
+interpreters, model and embedder providers, and their thresholds. Semantic
+interpretation is off by default, so a plain configuration makes no model calls.
+
+Eight import-linter contracts enforce the architecture: \code{core} imports
+nothing else; modules are independent of each other; only \code{runtime} wires
+them; nothing depends on a domain pack; packs build on the core and not on its
+internals and are independent of each other; the public plugin surface
+(\code{impetus.plugin}, semantically versioned) is for plugins only; and nothing
+depends on the evaluation. The second domain (support) was added without changing
+the arbiter, lifecycle, persistence, or accounting.
+
+\paragraph{Implementation size.} The implementation comprises about 11{,}700 lines
+of Python for the system and 3{,}200 for the evaluation, with 816 test functions
+(1{,}354 test cases after parametrisation), strict type checking, and the
+contracts above, all enforced in continuous integration on Python 3.12 and 3.13.
+
+% =================================================================== 5
+\section{Evaluation Methodology}
+\label{sec:method}
+
+\subsection{Research questions}
+
+\begin{description}[style=nextline]
+  \item[RQ1 (validity).] Does explicit arbitration produce more valid deliveries,
+  within budget and meeting the objective's checks or stating its gaps?
+  \item[RQ2 (efficiency).] Does it avoid unnecessary and duplicated work, and
+  deliver sooner?
+  \item[RQ3 (robustness).] Does it survive crashes without duplicate execution?
+  \item[RQ4 (overhead).] What does it cost on straightforward tasks?
+  \item[RQ5 (realism).] Do the answers hold when a real language model interprets
+  inputs, simulates the world, and finally performs the work?
+\end{description}
+
+\subsection{Baseline: the same planner on a persistent task queue}
+
+The design requires comparison with ``the same planner with a persistent task
+queue'', holding tools, model, budget, and completion criteria constant. The
+baseline therefore receives exactly the same motives, skills, budgets, checks, and
+world as \impetus{}. It differs in five behaviours, each a common default in agent
+harnesses:
+(1)~every proposal is queued, deduplicated only by outcome text, with no
+admission;
+(2)~one task at a time, first in first out, waiting for each job;
+(3)~a naive budget guard that stops starting tasks once spending reaches the limit,
+without reservations;
+(4)~delivery when the queue drains or the guard stops it; and
+(5)~at-least-once recovery: tasks marked running are re-queued after a crash.
+This is one reasonable queue, not the strongest possible; \cref{sec:threats}
+discusses stronger baselines.
+
+\subsection{Domains and scenarios}
+
+\paragraph{Research.} Objective: compare temporal graph explainers under a
+10~GPU-hour budget; each run costs 3~GPU hours. The pack proposes a run per
+requested explainer, validates finished runs while others still run, rechecks once
+all have finished, reconciles results that disagree on the evaluation split, keeps
+proposing any rerun a check asks for, and proposes adding newly found explainers
+(which needs user approval).
+
+\paragraph{Support.} Objective: resolve a ticket (``uploads crash on version
+2.3'') under a 20-credit budget. The pack requests logs and searches known issues,
+sends a known workaround at once, diagnoses when logs arrive, sends the fix a
+diagnosis names or proposes a sandbox reproduction (15 credits) when the diagnosis
+is inconclusive, and proposes filing feature requests (which need product
+approval).
+
+\Cref{tab:scenarios} lists the eight scenarios. Two are straightforward, to
+expose overhead. Three inject crashes: the agent process is stopped, the clock
+advances ten minutes while the simulated cluster keeps running, and the agent
+restarts from its files.
+
+\begin{table}[t]
+\centering\small
+\caption{Scenarios. ``Needed'' is the set of outcomes the task requires; any
+other execution counts as unnecessary.}
+\label{tab:scenarios}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+Scenario & Domain & Situation \\
+\midrule
+single run & research & One explainer; nothing to arbitrate (straightforward). \\
+three runs, agreeing & research & Three explainers on one split; the third takes 4\,h (straightforward). \\
+worked example & research & One run reports another split; a fourth explainer is discovered; the corrective rerun does not fit the budget. \\
+three runs, two crashes & research & As ``agreeing'', with the agent down at 0:30 and 3:20. \\
+worked example, crash & research & The worked example, with the agent down at 0:45. \\
+ticket resolved & support & Known issue with a workaround; logs take 3\,h; diagnosis finds the fix. \\
+ticket resolved, crash & support & As above, agent down one hour into the wait for logs. \\
+ticket needing a reproduction & support & No known issue; inconclusive logs; reproduction exceeds the budget; customer also requests a feature. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Measures and validity}
+
+All measures are computed from what the \emph{cluster} actually ran, not from what
+a system believes it ran. \emph{Tool calls} are jobs started. \emph{Unnecessary}
+calls are tool calls minus distinct needed outcomes that ran, so they count
+repeats and unneeded work. \emph{Duplicates after restart} count jobs started after
+a restart for outcomes already started before it. \emph{Time to resume} is the
+time from restart to the first result taken in for work started before the crash.
+\emph{Time to deliver} runs from the first job to the delivery. \emph{Decisions}
+counts the decisions \impetus{} recorded. A run is \emph{valid} when it is
+delivered within budget (judged on actual spend, duplicates included) and either
+the domain's delivery check passes or, for a partial delivery, the unresolved
+paths are stated (\cref{tab:verdicts}).
+
+\begin{table}[t]
+\centering\small
+\caption{Delivery verdicts.}
+\label{tab:verdicts}
+\begin{tabular}{@{}lcl@{}}
+\toprule
+Verdict & Valid & Condition \\
+\midrule
+not delivered & \no & the run ended without a delivery \\
+\ldots, over budget & \no & actual spend exceeded the budget \\
+delivered & \yes & within budget and the delivery check passes \\
+delivered, checks fail & \no & within budget but the delivery check fails \\
+partial, gaps stated & \yes & partial delivery within budget stating what is unresolved \\
+partial, gaps not stated & \no & partial delivery stating nothing \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Four depths of realism}
+
+\paragraph{Simulated suite.} Time is simulated and the cluster's jobs are scripted
+(duration, cost, reported evidence), so every run is deterministic. This isolates
+the control decision: what to start, wait for, defer, and stop.
+
+\paragraph{Level 1: language model as interpreter.} Ten free-text messages (a note
+about a new explainer or a run's split; a customer asking for a feature or merely
+saying thanks), each in four variants: original, paraphrased, noisy (misspelt),
+and misleading. The model must extract the facts the motives act on. Each case is
+scored by extraction precision and recall against gold labels, and by
+\emph{decision agreement}: whether the run ends exactly like a twin run that
+received the gold facts as structured data. Two setups are compared: the model
+alone, and the layered pipeline (rules, then embedding similarity, then the
+model).
+
+\paragraph{Level 2: language model as world.} The model decides every job's result
+from a hidden description of what is true, replying with JSON in a fixed schema;
+durations and costs remain scripted. Both systems face the same world in each
+sample. Malformed replies are recorded as failed jobs, and consistency checks flag
+a world that contradicts itself or its facts.
+
+\paragraph{Level 3: language model as planner.} A generic agent host runs, for each
+brief, a short tool-using loop in which the model emits one JSON action per turn,
+calling sandboxed tools backed by the scenario's ground truth
+(\code{run\_explainer}, \code{rerun\_explainer}, \code{check\_splits},
+\code{search\_papers}; \code{fetch\_logs}, \code{search\_kb}, \code{analyze\_logs},
+\code{reproduce}, \code{reply}, \code{file\_feature\_request}). Each tool takes
+simulated time and costs what the scenario specifies, and the host refuses a tool
+call that would exceed the task's allowance. The \emph{same} host serves both
+systems: in one the queue chooses the next task, in the other \impetus{} does.
+Success is decided by the domain's checks, or by a judge model where they cannot
+decide (a partial delivery, for example) \cite{zheng2023judging}.
+
+\paragraph{Models and reproducibility.} All levels used MiniMax M3 on ASI:Cloud
+as both model and judge (model identifier
+\code{asicloud/minimax/minimax-m3}, served as \code{minimax-m3.1-flash}), and \code{BAAI/bge-base-en-v1.5} for the similarity layer, with
+three samples per scenario. Every reply is recorded in a cassette keyed by
+provider, model, system prompt, and prompt, with numbered samples. Replays make no
+live calls, a missing reply stops the run rather than skewing it, and recording
+reuses replies already on file. Goal and decision identifiers in the evaluation
+are sequential rather than random, so that prompts and hence replays are
+reproducible. The reported results replay exactly from the repository with no API
+key.
+
+% =================================================================== 6
+\section{Results}
+\label{sec:results}
+
+Figures for the LLM levels are mean\,{\scriptsize$\pm$}\,standard deviation over
+three samples (Level~1: over cases and samples).
+
+\subsection{Simulated suite}
+
+\begin{table}[t]
+\centering\small
+\caption{Simulated suite, summary over eight scenarios.}
+\label{tab:simsummary}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+System & Valid deliveries & Unnecessary calls & Duplicates after restart & Runs over budget \\
+\midrule
+\impetus{} & \textbf{8 of 8} & \textbf{0} & \textbf{0} & \textbf{0} \\
+task queue & 4 of 8 & 8 & 4 & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\caption{Simulated suite, per scenario (I = \impetus{}, Q = task queue). Resources
+are against a budget of 10 GPU hours (research) or 20 credits (support).}
+\label{tab:simdetail}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}l c l c c c c l l c@{}}
+\toprule
+Scenario & Sys & Delivery & Valid & Calls & Unn. & Dup. & Resources & Deliver & Dec. \\
+\midrule
+\multirow{2}{*}{single run} & I & delivered & \yes & 2 & 0 & 0 & 3 GPU h & 1\,h\,30 & 5 \\
+ & Q & delivered & \yes & 2 & 0 & 0 & 3 GPU h & 1\,h\,30 & -- \\
+\midrule
+\multirow{2}{*}{three runs, agreeing} & I & delivered & \yes & 5 & 0 & 0 & 9 GPU h & \textbf{4\,h\,30} & 11 \\
+ & Q & delivered & \yes & 5 & 0 & 0 & 9 GPU h & 7\,h\,00 & -- \\
+\midrule
+\multirow{2}{*}{worked example} & I & partial, gaps stated & \yes & 6 & 0 & 0 & 9 GPU h & 4\,h\,30 & 14 \\
+ & Q & over budget & \no & 4 & 1 & 0 & 12 GPU h & 7\,h\,00 & -- \\
+\midrule
+\multirow{2}{*}{three runs, two crashes} & I & delivered & \yes & 5 & 0 & 0 & 9 GPU h & 4\,h\,30 & 11 \\
+ & Q & over budget & \no & 7 & 2 & 2 & 15 GPU h & 8\,h\,30 & -- \\
+\midrule
+\multirow{2}{*}{worked example, crash} & I & partial, gaps stated & \yes & 6 & 0 & 0 & 9 GPU h & 4\,h\,30 & 14 \\
+ & Q & over budget & \no & 5 & 2 & 1 & 15 GPU h & 7\,h\,55 & -- \\
+\midrule
+\multirow{2}{*}{ticket resolved} & I & delivered & \yes & 5 & 0 & 0 & 8 cr & 4\,h\,15 & 11 \\
+ & Q & delivered & \yes & 5 & 0 & 0 & 8 cr & 4\,h\,40 & -- \\
+\midrule
+\multirow{2}{*}{ticket resolved, crash} & I & delivered & \yes & 5 & 0 & 0 & 8 cr & 4\,h\,15 & 11 \\
+ & Q & delivered & \yes & 6 & 1 & 1 & 9 cr & 5\,h\,50 & -- \\
+\midrule
+\multirow{2}{*}{ticket needing reproduction} & I & partial, gaps stated & \yes & 3 & 0 & 0 & 6 cr & 4\,h\,00 & 8 \\
+ & Q & over budget & \no & 5 & 2 & 0 & 22 cr & 6\,h\,25 & -- \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\Cref{tab:simsummary,tab:simdetail} give the results. \impetus{} delivered validly in
+all eight scenarios; the queue failed four, each through one of its five
+behaviours. In the worked example the queue ran the newly discovered explainer
+(behaviour 1) and overran the budget (behaviour 3), then presented results on
+different splits as a comparison. \impetus{} deferred the explainer
+(``\code{extend\_comparison} needs \code{user\_approval}''), excluded the corrective
+rerun as over budget, and delivered the comparable subset stating ``rerun
+explainer B on split-1: over budget: 3 gpu\_hours needed, 1 left''. Under crashes,
+the queue re-ran jobs that were still running on the cluster (behaviour 5), while
+\impetus{} reconciled, found them, and in the research scenarios resumed 5 to 30
+minutes after restarting instead of 1 to 4 hours. In support, both systems resolved the known-issue ticket
+with the same spend, but the customer received the workaround after ten minutes
+from \impetus{} against four hours from the queue, which waited on logs before
+doing anything else (behaviour 2).
+
+On the straightforward \emph{single run}, both systems did identical work in
+identical time; \impetus{}'s only overhead was five recorded decisions (RQ4). On
+\emph{three runs, agreeing}, overlapping independent jobs made \impetus{} faster
+(4\,h\,30 against 7\,h\,00).
+
+\subsection{Level 1: interpretation}
+
+\begin{table}[t]
+\centering\small
+\caption{Level 1, interpretation of free-text inputs (MiniMax M3; 10 cases, 3
+samples). The two setups agree on extraction quality; they differ only in model
+use on original messages.}
+\label{tab:l1}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Setup & Variant & Precision & Recall & Decision agreement & Model calls & Tokens \\
+\midrule
+\multirow{4}{*}{model only}
+ & original   & \msd{0.78}{0.41} & \msd{0.83}{0.39} & \msd{0.75}{0.45} & \msd{2.0}{0.0} & \msd{964}{180} \\
+ & paraphrase & \msd{1.00}{0.00} & \msd{0.83}{0.41} & \msd{0.83}{0.41} & \msd{2.0}{0.0} & \msd{1040}{200} \\
+ & noisy      & \msd{0.50}{0.55} & \msd{0.50}{0.55} & \msd{0.50}{0.55} & \msd{2.0}{0.0} & \msd{1020}{220} \\
+ & misleading & \msd{1.00}{0.00} & \msd{1.00}{0.00} & \msd{1.00}{0.00} & \msd{2.0}{0.0} & \msd{832}{38} \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{rules $\to$\\similarity $\to$ model}}
+ & original   & \msd{0.78}{0.41} & \msd{0.83}{0.39} & \msd{0.75}{0.45} & \msd{\textbf{1.5}}{0.52} & \msd{\textbf{721}}{330} \\
+ & paraphrase & \msd{1.00}{0.00} & \msd{0.83}{0.41} & \msd{0.83}{0.41} & \msd{2.0}{0.0} & \msd{1040}{200} \\
+ & noisy      & \msd{0.50}{0.55} & \msd{0.50}{0.55} & \msd{0.50}{0.55} & \msd{2.0}{0.0} & \msd{1020}{220} \\
+ & misleading & \msd{1.00}{0.00} & \msd{1.00}{0.00} & \msd{1.00}{0.00} & \msd{2.0}{0.0} & \msd{832}{38} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\Cref{tab:l1} shows that the model resisted misleading messages perfectly and read
+paraphrases with full precision, but read noisy, misspelt messages correctly only
+half of the time, and its decision agreement on original messages was 0.75. The
+layered setup produced identical extraction quality while saving a quarter of the
+model calls and tokens on original messages, where the rules layer could answer;
+at the configured threshold of 0.85 the embedding-similarity layer never answered.
+Interpretation is therefore the weakest link in the pipeline: when the model
+misreads a message, the motives act on the wrong facts, however good the
+arbitration.
+
+\subsection{Level 2: the world as a language model}
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\caption{Level 2, a language model decides every job's result (3 samples). No
+malformed replies occurred. ``Contr.'' counts world replies that contradicted the
+facts (the same world, so the same count, for both systems).}
+\label{tab:l2}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Scenario & System & Valid & Unnecessary & Duplicates & Hours to deliver & Contr. \\
+\midrule
+\multirow{2}{*}{three runs, agreeing} & \impetus{} & \msd{1}{0} & \msd{0}{0} & \msd{0}{0} & \msd{\textbf{4.50}}{0} & 0 \\
+ & queue & \msd{1}{0} & \msd{0}{0} & \msd{0}{0} & \msd{7.00}{0} & 0 \\
+\multirow{2}{*}{worked example} & \impetus{} & \msd{\textbf{1}}{0} & \msd{0}{0} & \msd{0}{0} & \msd{4.50}{0} & 1 \\
+ & queue & \msd{0}{0} & \msd{1}{0} & \msd{0}{0} & \msd{7.00}{0} & 1 \\
+\multirow{2}{*}{three runs, two crashes} & \impetus{} & \msd{\textbf{1}}{0} & \msd{0}{0} & \msd{0}{0} & \msd{4.50}{0} & 0 \\
+ & queue & \msd{0}{0} & \msd{2}{0} & \msd{2}{0} & \msd{8.50}{0} & 0 \\
+\multirow{2}{*}{worked example, crash} & \impetus{} & \msd{\textbf{1}}{0} & \msd{0}{0} & \msd{0}{0} & \msd{4.50}{0} & 1 \\
+ & queue & \msd{0}{0} & \msd{2}{0} & \msd{1}{0} & \msd{7.92}{0} & 1 \\
+\multirow{2}{*}{ticket resolved} & \impetus{} & \msd{1}{0} & \msd{0}{0} & \msd{0}{0} & \msd{4.25}{0} & 0 \\
+ & queue & \msd{1}{0} & \msd{0}{0} & \msd{0}{0} & \msd{4.67}{0} & 0 \\
+\multirow{2}{*}{ticket resolved, crash} & \impetus{} & \msd{1}{0} & \msd{0}{0} & \msd{0}{0} & \msd{4.25}{0} & 0 \\
+ & queue & \msd{1}{0} & \msd{1}{0} & \msd{1}{0} & \msd{5.83}{0} & 0 \\
+\multirow{2}{*}{ticket needing reproduction} & \impetus{} & \msd{\textbf{1}}{0} & \msd{0}{0} & \msd{0}{0} & \msd{4.00}{0} & 0 \\
+ & queue & \msd{0}{0} & \msd{2}{0} & \msd{0}{0} & \msd{6.42}{0} & 0 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+With the model deciding every result (\cref{tab:l2}), the simulated pattern held
+exactly: \impetus{} delivered validly in every sample with no unnecessary or
+duplicate work, and the queue failed the same four scenarios, going over budget in
+each. Variance was zero across samples for every measure, which indicates that the
+world model was consistent across samples given the same facts. One contradiction
+recurred in the worked-example worlds (a run reported a split other than the one
+the facts assign); it affected both systems equally.
+
+\subsection{Level 3: the language model as planner}
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\caption{Level 3, a language-model agent performs the work with sandboxed tools; the
+queue or \impetus{} chooses what it works on (3 samples). Tokens in thousands.}
+\label{tab:l3}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+Scenario & System & Success & Tool calls & Extra & Dup. & Over budget & Hours & Tokens (k) \\
+\midrule
+\multirow{2}{*}{three runs, agreeing} & \impetus{} & \msd{1.00}{0} & \msd{10.0}{1.7} & \msd{5.0}{1.7} & 0 & 0 & \msd{\textbf{5.33}}{0.29} & \msd{10.9}{2.2} \\
+ & queue & \msd{1.00}{0} & \msd{10.0}{1.7} & \msd{5.0}{1.7} & 0 & 0 & \msd{9.50}{0.87} & \msd{10.9}{2.2} \\
+\multirow{2}{*}{worked example} & \impetus{} & \msd{\textbf{1.00}}{0} & \msd{8.7}{1.5} & \msd{4.0}{1.0} & 0 & 0 & \msd{\textbf{5.50}}{0.87} & \msd{13.9}{4.2} \\
+ & queue & \msd{0.00}{0} & \msd{8.7}{1.2} & \msd{4.7}{1.2} & 0 & 1 & \msd{9.33}{0.58} & \msd{11.3}{1.5} \\
+\multirow{2}{*}{three runs, two crashes} & \impetus{} & \msd{\textbf{1.00}}{0} & \msd{10.0}{1.7} & \msd{5.0}{1.7} & 0 & 0 & \msd{\textbf{5.33}}{0.29} & \msd{10.9}{2.2} \\
+ & queue & \msd{0.00}{0} & \msd{15.0}{2.6} & \msd{8.0}{2.6} & 2 & 1 & \msd{11.2}{0.76} & \msd{15.8}{3.0} \\
+\multirow{2}{*}{ticket resolved} & \impetus{} & \msd{\textbf{1.00}}{0} & \msd{5.0}{0} & 0 & 0 & 0 & \msd{4.25}{0} & \msd{8.9}{1.0} \\
+ & queue & \msd{0.67}{0.58} & \msd{3.7}{2.3} & 0 & 0 & 0 & \msd{4.11}{0.96} & \msd{6.4}{3.8} \\
+\multirow{2}{*}{ticket resolved, crash} & \impetus{} & \msd{\textbf{1.00}}{0} & \msd{5.0}{0} & 0 & 0 & 0 & \msd{4.25}{0} & \msd{8.9}{1.0} \\
+ & queue & \msd{0.67}{0.58} & \msd{4.7}{2.3} & 0 & 1 & 0 & \msd{5.28}{0.96} & \msd{7.6}{3.8} \\
+\multirow{2}{*}{ticket needing reproduction} & \impetus{} & \msd{\textbf{1.00}}{0} & \msd{4.0}{0} & 0 & 0 & 0 & \msd{4.50}{0.43} & \msd{10.7}{0.8} \\
+ & queue & \msd{0.67}{0.58} & \msd{4.0}{1.7} & 0 & 0 & 0 & \msd{4.19}{0.82} & \msd{9.3}{5.0} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+With the model doing the work (\cref{tab:l3}), \impetus{} succeeded in all 18
+scenario--samples (6 scenarios $\times$ 3 samples), against 11 of 18 for the queue
+(per scenario: 3, 0, 0, 2, 2, 2 of 3). The research gap is large: the queue failed every sample of the worked example
+and of the crash scenario, went over budget in both, and took 9.3 to 11.2 hours
+against 5.3 to 5.5 for \impetus{}. In the crash scenario the queue also spent about
+45\,\% more tokens (15.8k against 10.9k), because duplicated jobs are re-planned by
+the model. In support the gap is narrower: the queue failed one sample in three,
+took similar time, and used fewer tokens, plausibly because \impetus{} carries more
+context (what is known, where an attempt left off) in each brief.
+Outside the crash scenarios, tool calls and ``extra'' calls are similar for both
+systems, indicating that the difference lies in \emph{which} work is chosen and when, not in
+how each task is carried out. This is the separation the architecture intends.
+
+\subsection{Defects found by the evaluation}
+\label{sec:findings}
+
+Running the evaluation live exposed six defects. Four were in the measurement
+harness and two in \impetus{}. Each was diagnosed from recorded replies and fixed, most with a regression test,
+and the affected levels were re-recorded; the results above are
+after all fixes.
+
+\begin{enumerate}
+  \item \textbf{Brittle action parsing.} The agent host rejected well-formed actions
+  that followed a sentence or preceded a stray tag: 64 of 173 agent replies in the
+  first run. The parser now takes the first JSON object that names a tool or
+  finishes. Without the fix, the comparison would have measured formatting, not
+  control.
+  \item \textbf{An under-informed judge.} The judge saw only the names of jobs run,
+  not what they found. It now receives each finished job's claims and facts.
+  \item \textbf{Unenforced allowances.} The agent host let one task call a
+  3-GPU-hour tool repeatedly, overspending by up to 26 GPU hours, for both systems,
+  which made the budget meaningless. The host now refuses a tool call that would
+  exceed the task's remaining allowance and tells the agent why. A related provider
+  artefact (about 20 replies missing their opening \code{\{"}) is repaired.
+  \item \textbf{Non-reproducible prompts.} Random goal identifiers reached prompts
+  through earlier attempts' results, so recorded replies could not be replayed. The
+  evaluation now uses sequential identifiers that continue after the highest
+  stored, and a test checks that two runs send identical prompts.
+  \item \textbf{Attempt cap bypassed for background jobs} (\impetus{}). Only the
+  active goal was held to \code{max\_attempts}. A goal woken back to Ready when its
+  background job finished was never closed as failed, so a deterministic failure
+  was retried until the budget ran out (seven attempts at a cap of three). Fixing
+  it exposed a second defect: with failure now final, the stopping rule declared an
+  objective \emph{delivered} although a needed goal had failed. Both paths now
+  settle identically, and an objective with a failed goal is delivered partially,
+  with the failure stated.
+  \item \textbf{World semantics.} The world model reported jobs with negative or
+  inconclusive findings (inconclusive logs; a validation that found mismatched
+  splits) as \emph{failed} jobs, whereas the domain treats them as finished jobs
+  whose finding is in the data. Its instructions now define success as the job
+  having been carried out. This removed all of \impetus{}'s remaining unnecessary
+  work in Level~2 (from 4 to 0 jobs in the worked example and from 4.3 to 0 in the
+  reproduction ticket).
+\end{enumerate}
+
+% =================================================================== 7
+\section{Discussion: What the Results Imply}
+\label{sec:discussion}
+
+\paragraph{RQ1--RQ3: explicit control is worth most when tasks are long, crash-prone,
+or conflict-laden.} Across all four depths the same mechanisms account for the gap:
+admission prevents work the objective does not need (the unrequested explainer, the
+feature request); reservations prevent budget overruns; blocking a goal on its own
+jobs lets independent work overlap; and the outbox with reconciliation prevents
+duplicate execution after a crash. None of these depends on the model, which is why
+the pattern survives when a real model interprets, simulates, and plans. This
+supports the thesis of the harness-engineering literature that reliability is a
+property of the model--harness system and not of the model alone
+\cite{zhong2026harness,guo2026survey}.
+
+\paragraph{RQ4: overhead is real but small.} On linear tasks, \impetus{} does the same
+work in the same time and records a handful of decisions; in Level~3 support tasks it
+spends somewhat more tokens per brief. Explicit arbitration does not pay for itself
+on short, linear tasks; it pays when there is something to arbitrate.
+
+\paragraph{Honest partial delivery is a first-class outcome.} In three scenarios the
+correct answer is \emph{not} full delivery: the budget cannot cover the remaining
+path. The queue's characteristic failure is to spend past the budget and present an
+invalid result as complete; \impetus{}'s characteristic behaviour is to stop and state
+the gap and its cost. For agents that spend real money on behalf of a principal, the
+second behaviour is the one a principal can trust.
+
+\paragraph{Commitment as a design parameter.} The hysteresis rule and the attempt
+cap are two faces of Kinny and Georgeff's commitment trade-off
+\cite{kinny1991commitment}: one limits reconsideration of the active goal, the other
+limits persistence on a failing one. Defect~5 shows that an unbounded commitment
+(retrying a deterministic failure) is as damaging as an unbounded reconsideration,
+and that both bounds need to hold on every path through the system.
+
+\paragraph{Measurement is part of the system.} Four of six defects lay in the
+evaluation harness, and at least two (parsing and allowances) would otherwise have
+distorted the comparison. Recording every reply, replaying deterministically, and checking
+world consistency were what made these defects diagnosable. Evaluations of agent
+control policies should be treated as software with their own tests.
+
+\paragraph{Interpretation bounds the whole pipeline.} Level~1 shows that a noisy
+message is misread half of the time. Arbitration can only be as good as the facts
+motives act on, so improvements to interpretation are likely to yield more than
+further refinement of ranking.
+
+% =================================================================== 8
+\section{Threats to Validity}
+\label{sec:threats}
+
+\begin{itemize}
+  \item \textbf{One baseline.} The queue is one reasonable reconstruction. A concurrent
+  queue would close the time gap on independent jobs; one with admission or budget
+  reservations would avoid some overruns. Each observed difference is traceable to one
+  of its five behaviours, which bounds the claim: \impetus{} beats \emph{these}
+  behaviours, not every conceivable scheduler.
+  \item \textbf{One model, few samples.} All live results come from a single model,
+  which also served as judge, with three samples per scenario. Spreads are therefore
+  coarse, and a different model could change Level~1 and Level~3 numbers.
+  \item \textbf{Simulated world and tools.} Levels~2 and~3 simulate the world and the
+  tools from short ground-truth descriptions; real tools are noisier and slower to
+  fail. Durations and costs are scripted.
+  \item \textbf{Scale.} Eight scenarios in two domains, with one objective each.
+  Interruption between competing objectives is covered by unit tests but not by an
+  evaluation scenario.
+  \item \textbf{Designer as evaluator.} The scenarios were written by the system's
+  designer. Their structure follows the design document's worked example, which may
+  favour the mechanisms \impetus{} implements.
+\end{itemize}
+
+% =================================================================== 9
+\section{Conclusions}
+\label{sec:conclusion}
+
+\impetus{} demonstrates that the question of \emph{what an agent should work on} can
+be lifted out of a model's context window into a small, explicit, and durable
+component, without constraining how the model carries out each task. With the
+planner, tools, budgets, and checks held constant, explicit admission, reservation,
+arbitration, and transactional dispatch turned four invalid deliveries into valid
+ones in simulation, held that advantage when a real model interpreted inputs and
+simulated the world, and produced success in every sample when a real model did the
+work, where the queue succeeded in 11 of 18. The gains concentrate where agents
+are most fragile: long tasks with independent jobs, conflicting evidence, budgets
+that cannot cover every path, and crashes. On short linear tasks the layer is nearly
+free but also nearly useless. Finally, the evaluation itself showed that measuring
+agent control requires the same engineering discipline as building it.
+
+% =================================================================== 10
+\section{Future Work}
+\label{sec:future}
+
+\begin{enumerate}
+  \item \textbf{More models and samples.} Record a second provider (and an independent
+  judge) on the scenarios where the systems differ, and increase samples where spreads
+  are wide.
+  \item \textbf{Better interpretation.} Improve reading of noisy messages, calibrate
+  the similarity layer's threshold, and measure the cost--accuracy frontier of the
+  layered interpreter.
+  \item \textbf{Stronger baselines.} Compare against a concurrent queue, a queue with
+  admission and reservations, and an agent that manages its own task list in context,
+  to separate the contribution of each mechanism by ablation.
+  \item \textbf{Real tools and harnesses.} Integrate with a production claw-style
+  harness through the \code{Host} interface, run on real tools in one domain, and
+  study the security implications of a durable decision layer in agents that act with
+  authority \cite{li2026defensible}.
+  \item \textbf{Multiple objectives.} Add evaluation scenarios in which objectives of
+  different priority and deadline compete, exercising interruption and resumption.
+  \item \textbf{Milestone~1.} Demonstrate, in both domains and in the LLM-based
+  evaluation, an agent that interrupts useful work for a better reason with a recorded
+  rationale, resumes the suspended goal at the right event, stops within budget, and
+  executes nothing twice after restart.
+  \item \textbf{Perception.} Extend events to sensor readings with hysteresis, a
+  salience filter that records every observation but convenes motives only for
+  relevant ones, and wake conditions on perceived predicates, keeping \impetus{}
+  outside any control or safety loop.
+  \item \textbf{Learned arbitration.} Use the recorded decision traces to learn or
+  tune ranking and switching policies behind the existing arbiter protocol, with the
+  rule-based policy as a safe default.
+\end{enumerate}
+
+% =================================================================== refs
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+% =================================================================== appendix
+\appendix
+\section{Reproducing the Results}
+\label{app:repro}
+
+All results in this report replay from the repository without network access or API
+keys.
+
+\begin{verbatim}
+uv sync --group dev
+uv run impetus eval --output docs/evaluation.md          # simulated suite
+uv run impetus eval --llm --model asicloud/minimax/minimax-m3 \
+    --repeat 3 --output docs/llm-evaluation.md           # LLM levels (replay)
+\end{verbatim}
+
+Re-recording live replies requires an ASI:Cloud key and the \code{openai} extra:
+
+\begin{verbatim}
+uv run impetus eval --llm --record --env-file .env \
+    --model asicloud/minimax/minimax-m3 --repeat 3
+\end{verbatim}
+
+The per-run data behind \cref{tab:l1,tab:l2,tab:l3} are in
+\code{docs/llm-evaluation-runs.json}; the cassettes are in \code{eval/cassettes/}.
+Across the three levels the replayed evaluation makes 828 model calls (568{,}934
+tokens counted per call) and 243 embedding calls; the most recent re-recording needed
+64 live calls.
+
+\end{document}
