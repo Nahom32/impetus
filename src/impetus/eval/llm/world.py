@@ -1,0 +1,223 @@
+"""Level 2: a language model plays the world.
+
+The scripted cluster decided every job's result in advance. Here a model
+decides it instead, from a hidden description of the world (which split each
+run used, what the logs say, whether the knowledge base has the issue). Each
+job's duration and cost stay as scripted, so only the results vary, and both
+systems see the same world: in sample ``k`` the same job gets the same reply,
+because replies are recorded per sample.
+
+A result must be JSON with the fields the domain reads (``eval_split`` for a
+run, ``logs`` for the customer's reply, ``fix`` or ``reproduce`` for a
+diagnosis, ...). A reply that is not becomes a failed job and is kept, so a
+malformed world counts against nobody silently. After a run, consistency
+checks look for a world that contradicted itself.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+
+from impetus.core.protocols import ModelClient
+from impetus.eval.baseline import QueueBaseline
+from impetus.eval.cluster import Script
+from impetus.eval.llm.stats import Spread, spread
+from impetus.eval.metrics import Metrics, measure
+from impetus.eval.scenario import Scenario
+from impetus.eval.scenarios import (
+    THREE_AGREEING,
+    THREE_WITH_CRASHES,
+    TICKET_OVER_BUDGET,
+    TICKET_RESOLVED,
+    TICKET_WITH_CRASH,
+    WORKED_EXAMPLE,
+    WORKED_EXAMPLE_WITH_CRASH,
+)
+from impetus.eval.simulate import Factory, Run, simulate
+from impetus.eval.systems import ImpetusSystem
+from impetus.execution.model_host import MalformedReplyError, parse_structured
+from impetus.execution.simulated import JobSpec
+
+SYSTEM = (
+    "You simulate the world an agent works in. Given what is true in this world and a job"
+    " the agent started, say how the job turned out. Stay consistent with the facts; never"
+    " invent results the facts contradict. Reply with a single JSON object and nothing"
+    ' else: {"succeeded": true or false, "summary": "<what the job found or did>",'
+    ' "data": {<the fields asked for>}}.'
+)
+
+RESEARCH_FACTS = {
+    "agreeing": "Explainers A, B, and C were all evaluated on split-1. Every run succeeds.",
+    "split mismatch": (
+        "Explainers A and C were evaluated on split-1; B was evaluated on split-2, so the"
+        " results cannot be compared until B is rerun on split-1. Reconciling the splits"
+        " finds that B must be rerun on split-1. Every run succeeds."
+    ),
+}
+SUPPORT_FACTS = {
+    "known issue": (
+        "The customer's uploads crash on version 2.3 because the uploader buffers whole files"
+        " in memory. The knowledge base has this as known issue KB-17, with the workaround"
+        " 'split uploads under 2 GB'. The customer sends logs showing 'OOM in uploader'."
+        " Diagnosing the logs finds the fix: upgrade to 2.4."
+    ),
+    "unknown issue": (
+        "The customer's uploads crash on version 2.3. Nothing in the knowledge base matches."
+        " The customer sends logs, but they are inconclusive, so diagnosing them cannot find"
+        " the cause; only reproducing the problem in a sandbox would."
+    ),
+}
+
+
+def fields_for(outcome: str) -> str:
+    """The data fields a job's result must carry for the domain to read it."""
+    if outcome.startswith(("run explainer ", "add explainer ")):
+        return '"eval_split": the split the run was evaluated on'
+    if outcome.startswith("rerun explainer "):
+        return '"eval_split": the split it was rerun on'
+    if outcome == "reconcile eval_split across results":
+        return (
+            '"rerun": the explainer that must be rerun, or null; "eval_split": the split to'
+            " rerun it on"
+        )
+    if outcome == "request diagnostic logs":
+        return '"logs": where the logs are; "error": the error they show'
+    if outcome == "search known issues":
+        return (
+            '"known_issue": the matching issue ID, or null; "workaround": its workaround, or null'
+        )
+    if outcome == "diagnose the problem from the logs":
+        return '"fix": the fix, if the cause was found; otherwise "reproduce": true'
+    if outcome == "reproduce the problem in a sandbox":
+        return '"fix": the fix the reproduction found'
+    return "no fields are needed: use {}"
+
+
+@dataclass
+class ModelWorld:
+    """A cluster script whose results come from ``model``; timing and cost from ``timing``."""
+
+    model: ModelClient
+    facts: str
+    timing: Script
+    malformed: list[tuple[str, str]] = field(default_factory=list)
+    results: list[tuple[str, dict[str, object]]] = field(default_factory=list)
+
+    def __call__(self, outcome: str) -> JobSpec:
+        scripted = self.timing(outcome)
+        prompt = (
+            f"What is true in this world: {self.facts}\n\nThe job: {outcome}.\n"
+            f"Fields for data: {fields_for(outcome)}."
+        )
+        reply = self.model.complete(prompt, system=SYSTEM)
+        try:
+            succeeded, summary, data = parse_structured(reply.text)
+        except MalformedReplyError as exc:
+            self.malformed.append((outcome, reply.text))
+            return replace(scripted, succeeds=False, claim=f"malformed world reply: {exc}", data={})
+        self.results.append((outcome, data))
+        return replace(scripted, succeeds=succeeded, claim=summary, data=data)
+
+    def contradictions(self) -> list[str]:
+        """Places where the world contradicted itself or the facts' shape."""
+        found: list[str] = []
+        splits: dict[str, set[str]] = {}
+        for outcome, data in self.results:
+            if outcome.startswith("run explainer ") and "eval_split" in data:
+                splits.setdefault(outcome.split()[2], set()).add(str(data["eval_split"]))
+            if outcome.startswith("rerun explainer "):
+                wanted = outcome.split()[-1]
+                if str(data.get("eval_split")) != wanted:
+                    found.append(f"{outcome}: reported {data.get('eval_split')!r}")
+            if outcome == "diagnose the problem from the logs" and ("fix" in data) == bool(
+                data.get("reproduce")
+            ):
+                found.append(f"{outcome}: needs exactly one of a fix or a reproduction")
+            if outcome == "search known issues" and bool(data.get("known_issue")) != bool(
+                data.get("workaround")
+            ):
+                found.append(f"{outcome}: a known issue needs its workaround, and only then")
+        for name, values in splits.items():
+            if len(values) > 1:
+                found.append(f"explainer {name}'s runs reported different splits: {sorted(values)}")
+        return found
+
+
+@dataclass(frozen=True, slots=True)
+class WorldScenario:
+    scenario: Scenario
+    facts: str
+
+
+WORLDS: tuple[WorldScenario, ...] = (
+    WorldScenario(THREE_AGREEING, RESEARCH_FACTS["agreeing"]),
+    WorldScenario(WORKED_EXAMPLE, RESEARCH_FACTS["split mismatch"]),
+    WorldScenario(THREE_WITH_CRASHES, RESEARCH_FACTS["agreeing"]),
+    WorldScenario(WORKED_EXAMPLE_WITH_CRASH, RESEARCH_FACTS["split mismatch"]),
+    WorldScenario(TICKET_RESOLVED, SUPPORT_FACTS["known issue"]),
+    WorldScenario(TICKET_WITH_CRASH, SUPPORT_FACTS["known issue"]),
+    WorldScenario(TICKET_OVER_BUDGET, SUPPORT_FACTS["unknown issue"]),
+)
+
+SYSTEMS: Mapping[str, Factory] = {"impetus": ImpetusSystem, "task queue": QueueBaseline}
+
+
+@dataclass(frozen=True, slots=True)
+class WorldRun:
+    scenario: str
+    system: str
+    sample: int
+    metrics: Metrics
+    malformed: int
+    contradictions: tuple[str, ...]
+
+
+def run_world(world: WorldScenario, system: str, model: ModelClient, sample: int) -> WorldRun:
+    simulated = ModelWorld(model, world.facts, world.scenario.script)
+    run: Run = simulate(replace(world.scenario, script=simulated), SYSTEMS[system])
+    return WorldRun(
+        scenario=world.scenario.name,
+        system=system,
+        sample=sample,
+        metrics=measure(run),
+        malformed=len(simulated.malformed),
+        contradictions=tuple(simulated.contradictions()),
+    )
+
+
+@dataclass
+class Level2:
+    """Every world scenario, for both systems, over ``samples`` repetitions."""
+
+    model_for: Callable[[WorldScenario, int], ModelClient]
+    worlds: Sequence[WorldScenario] = WORLDS
+    samples: int = 1
+    runs: list[WorldRun] = field(default_factory=list)
+
+    def run(self) -> list[WorldRun]:
+        for world in self.worlds:
+            for sample in range(self.samples):
+                model = self.model_for(world, sample)
+                for system in SYSTEMS:
+                    self.runs.append(run_world(world, system, model, sample))
+        return self.runs
+
+    def summary(self) -> dict[tuple[str, str], dict[str, Spread]]:
+        """Per scenario and system: each measure's mean and spread over samples."""
+        grouped: dict[tuple[str, str], list[WorldRun]] = {}
+        for r in self.runs:
+            grouped.setdefault((r.scenario, r.system), []).append(r)
+        return {
+            key: {
+                "valid": spread([float(r.metrics.valid) for r in runs]),
+                "calls": spread([float(r.metrics.calls) for r in runs]),
+                "unnecessary": spread([float(r.metrics.unnecessary) for r in runs]),
+                "duplicates": spread([float(r.metrics.duplicates_after_restart) for r in runs]),
+                "over budget": spread([float(bool(r.metrics.over_budget)) for r in runs]),
+                "hours to deliver": spread(
+                    [r.metrics.makespan.total_seconds() / 3600 for r in runs]
+                ),
+                "malformed": spread([float(r.malformed) for r in runs]),
+                "contradictions": spread([float(len(r.contradictions)) for r in runs]),
+            }
+            for key, runs in grouped.items()
+        }
