@@ -1,6 +1,7 @@
 """The initial schema creates the expected tables and enforces core invariants."""
 
 import sqlite3
+from collections.abc import Iterator
 
 import pytest
 
@@ -23,13 +24,14 @@ EXPECTED_TABLES = {
 
 
 @pytest.fixture
-def conn() -> sqlite3.Connection:
+def conn() -> Iterator[sqlite3.Connection]:
     conn = connect(MEMORY)
     migrate(conn)
     conn.execute(
         "INSERT INTO objectives VALUES ('obj', 1, '2026-01-01T00:00:00+00:00', NULL, '{}')"
     )
-    return conn
+    yield conn
+    conn.close()
 
 
 def insert_goal(

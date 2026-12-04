@@ -1,4 +1,5 @@
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -23,8 +24,10 @@ def tables(conn: sqlite3.Connection) -> set[str]:
 
 
 @pytest.fixture
-def conn() -> sqlite3.Connection:
-    return connect(MEMORY)
+def conn() -> Iterator[sqlite3.Connection]:
+    conn = connect(MEMORY)
+    yield conn
+    conn.close()
 
 
 class TestLoad:
@@ -89,9 +92,13 @@ class TestMigrate:
         legacy = sqlite3.connect(MEMORY)
         with pytest.raises(MigrationError, match="autocommit"):
             migrate(legacy, ())
+        legacy.close()
 
 
 def test_file_database_uses_wal(tmp_path: Path) -> None:
     conn = connect(tmp_path / "impetus.db")
-    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    try:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    finally:
+        conn.close()

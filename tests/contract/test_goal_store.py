@@ -1,0 +1,459 @@
+"""The GoalStore contract, run against every implementation."""
+
+from datetime import timedelta
+
+import pytest
+
+from impetus.core.budget import Allowance, Budget, Usage
+from impetus.core.clock import ManualClock
+from impetus.core.ids import AttemptId, DecisionId, DedupKey, EventId, GoalId, ObjectiveId
+from impetus.core.lifecycle import ClosureReason, GoalState, LifecycleError
+from impetus.core.protocols import ConflictError, GoalStore, StoreError, UnitOfWork
+from impetus.core.records import (
+    Alternative,
+    Checkpoint,
+    Decision,
+    DecisionAction,
+    DispatchRequest,
+    Event,
+    EventKind,
+    Goal,
+    Outcome,
+    OutcomeStatus,
+    Provenance,
+    WakeAt,
+    WakeOnEvent,
+    WakeOnGoal,
+    WakeOnJob,
+)
+from tests.factories import JOB, NOW, OBJ, evidence, goal, objective, state_requirements
+
+A, B = GoalId("a"), GoalId("b")
+
+
+# ---------------------------------------------------------------------- helpers
+
+
+def seeded(store: GoalStore, *goal_ids: str) -> GoalStore:
+    with store.transaction() as uow:
+        uow.save_objective(objective())
+        for goal_id in goal_ids:
+            uow.save_goal(goal(goal_id))
+    return store
+
+
+def walk(uow: UnitOfWork, start: Goal, *states: GoalState) -> Goal:
+    """Save ``start`` moved through ``states`` with each state's required fields."""
+    current = start
+    for state in states:
+        fields = state_requirements(current.id, state)
+        current = current.transition(state, **fields)
+        uow.save_goal(current)
+    return current
+
+
+def decision(decision_id: str = "dec_1", **overrides: object) -> Decision:
+    fields: dict[str, object] = {
+        "id": DecisionId(decision_id),
+        "trigger": EventId("evt_1"),
+        "action": DecisionAction.DISPATCH,
+        "rationale": "validate while the third run is queued",
+        "decided_at": NOW,
+        "budgets": {OBJ: Budget(limit=Usage(gpu_hours=10), reserved=Usage(gpu_hours=1))},
+        "goal_id": A,
+    }
+    return Decision(**(fields | overrides))  # type: ignore[arg-type]
+
+
+def dispatch(attempt: int = 1, goal_id: GoalId = A, decision_id: str = "dec_1") -> DispatchRequest:
+    return DispatchRequest(
+        attempt_id=AttemptId(f"{goal_id}/attempt-{attempt}"),
+        goal_id=goal_id,
+        decision_id=DecisionId(decision_id),
+        allowance=Allowance(goal_id=goal_id, amount=Usage(gpu_hours=1)),
+        requested_at=NOW,
+    )
+
+
+def event(event_id: str = "evt_1", **overrides: object) -> Event:
+    fields: dict[str, object] = {
+        "id": EventId(event_id),
+        "kind": EventKind.OBSERVATION,
+        "occurred_at": NOW,
+        "provenance": Provenance(source="test", received_at=NOW),
+    }
+    return Event(**(fields | overrides))  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------- transactions
+
+
+def test_conforms_to_protocols(store: GoalStore) -> None:
+    assert isinstance(store, GoalStore)
+    with store.transaction() as uow:
+        assert isinstance(uow, UnitOfWork)
+
+
+def test_nested_transactions_refused(store: GoalStore) -> None:
+    with store.transaction(), pytest.raises(StoreError, match="nested"):
+        store.transaction().__enter__()
+
+
+def test_unit_of_work_unusable_after_exit(store: GoalStore) -> None:
+    with store.transaction() as uow:
+        pass
+    with pytest.raises(StoreError, match="ended"):
+        uow.snapshot()
+
+
+def test_empty_store(store: GoalStore) -> None:
+    assert not store.snapshot().goals
+    assert store.pending_dispatches() == []
+    assert store.decisions() == []
+
+
+def test_snapshot_uses_store_clock(store: GoalStore, clock: ManualClock) -> None:
+    clock.advance(timedelta(minutes=3))
+    assert store.snapshot().taken_at == clock.now()
+
+
+# ----------------------------------------------------------------- objectives
+
+
+def test_objective_insert_and_update(store: GoalStore) -> None:
+    seeded(store)
+    spent = objective(budget=Budget(limit=Usage(gpu_hours=10), spent=Usage(gpu_hours=4)))
+    with store.transaction() as uow:
+        uow.save_objective(spent)
+    assert store.snapshot().objective(OBJ) == spent
+
+
+def test_objective_round_trips(store: GoalStore) -> None:
+    rich = objective(
+        deadline=NOW + timedelta(hours=1), permitted_capabilities=frozenset({"run", "validate"})
+    )
+    with store.transaction() as uow:
+        uow.save_objective(rich)
+    assert store.snapshot().objective(OBJ) == rich
+
+
+# ---------------------------------------------------------------------- goals
+
+
+def test_goal_round_trips_every_field(store: GoalStore) -> None:
+    seeded(store, "dep")
+    with store.transaction() as uow:
+        uow.save_goal(
+            goal(
+                "a",
+                dependencies=frozenset({GoalId("dep")}),
+                evidence=(evidence("first"), evidence("second", refs=("x",), data={"n": 1})),
+                unlocks=frozenset({"report", "table"}),
+            )
+        )
+        uow.save_goal(goal("a", GoalState.READY, dependencies=frozenset({GoalId("dep")})))
+    with store.transaction() as uow:
+        ready = uow.snapshot().goal(A)
+        active = ready.transition(
+            GoalState.ACTIVE,
+            allowance=Allowance(goal_id=A, amount=Usage(gpu_hours=2, usd=0.5)),
+            outstanding_jobs=frozenset({JOB}),
+            attempts=2,
+        )
+        uow.save_goal(active)
+        blocked = active.transition(
+            GoalState.BLOCKED,
+            checkpoint=Checkpoint(summary="waiting", saved_at=NOW, data={"step": [1, 2]}),
+            wake_conditions=(
+                WakeOnJob(JOB),
+                WakeOnGoal(GoalId("dep")),
+                WakeAt(NOW),
+                WakeOnEvent(EventKind.USER_REQUEST),
+            ),
+        )
+        uow.save_goal(blocked)
+    assert store.snapshot().goal(A) == blocked
+
+
+def test_new_goal_must_be_candidate(store: GoalStore) -> None:
+    seeded(store)
+    with pytest.raises(StoreError, match="candidate"), store.transaction() as uow:
+        uow.save_goal(goal("a", GoalState.READY))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        (GoalState.READY, GoalState.ACTIVE, GoalState.SATISFIED),
+        (GoalState.READY, GoalState.ACTIVE, GoalState.SUSPENDED, GoalState.READY),
+        (GoalState.READY, GoalState.ACTIVE, GoalState.BLOCKED, GoalState.CLOSED),
+        (GoalState.CLOSED,),
+    ],
+    ids=lambda path: "->".join(path),
+)
+def test_legal_paths_persist(store: GoalStore, path: tuple[GoalState, ...]) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        final = walk(uow, uow.snapshot().goal(A), *path)
+    assert store.snapshot().goal(A) == final
+
+
+def test_illegal_transition_refused(store: GoalStore) -> None:
+    seeded(store, "a")
+    with pytest.raises(LifecycleError), store.transaction() as uow:
+        uow.save_goal(goal("a", GoalState.SATISFIED))
+    assert store.snapshot().goal(A).state is GoalState.CANDIDATE
+
+
+def test_same_state_update_allowed(store: GoalStore) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        uow.save_goal(goal("a", attempts=3, closure_note="noted"))
+    assert store.snapshot().goal(A).attempts == 3
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"target_outcome": "something else"}, {"objective_id": ObjectiveId("obj_other")}],
+    ids=["outcome", "objective"],
+)
+def test_goal_identity_is_immutable(store: GoalStore, change: dict[str, object]) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        uow.save_objective(objective(id=ObjectiveId("obj_other")))
+    with pytest.raises(StoreError, match="cannot change"), store.transaction() as uow:
+        uow.save_goal(goal("a", **change))  # type: ignore[arg-type]
+
+
+def test_unknown_objective_refused(store: GoalStore) -> None:
+    with pytest.raises(StoreError), store.transaction() as uow:
+        uow.save_goal(goal("a"))
+
+
+def test_unknown_dependency_refused(store: GoalStore) -> None:
+    seeded(store)
+    with pytest.raises(StoreError), store.transaction() as uow:
+        uow.save_goal(goal("a", dependencies=frozenset({GoalId("ghost")})))
+
+
+def test_second_active_goal_refused(store: GoalStore) -> None:
+    seeded(store, "a", "b")
+    with store.transaction() as uow:
+        walk(uow, uow.snapshot().goal(A), GoalState.READY, GoalState.ACTIVE)
+        walk(uow, uow.snapshot().goal(B), GoalState.READY)
+    with pytest.raises(StoreError), store.transaction() as uow:
+        walk(uow, uow.snapshot().goal(B), GoalState.ACTIVE)
+
+
+def test_switching_active_goal(store: GoalStore) -> None:
+    seeded(store, "a", "b")
+    with store.transaction() as uow:
+        walk(uow, uow.snapshot().goal(A), GoalState.READY, GoalState.ACTIVE)
+        walk(uow, uow.snapshot().goal(B), GoalState.READY)
+    with store.transaction() as uow:
+        walk(uow, uow.snapshot().goal(A), GoalState.SUSPENDED)
+        walk(uow, uow.snapshot().goal(B), GoalState.ACTIVE)
+    active = store.snapshot().active_goal
+    assert active is not None
+    assert active.id == B
+
+
+def test_duplicate_open_outcome_refused(store: GoalStore) -> None:
+    seeded(store, "a")
+    with pytest.raises(StoreError), store.transaction() as uow:
+        uow.save_goal(goal("b", target_outcome="Outcome of  A"))
+
+
+def test_closed_goal_frees_its_outcome(store: GoalStore) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        walk(uow, uow.snapshot().goal(A), GoalState.CLOSED)
+        uow.save_goal(goal("b", target_outcome="outcome of a"))
+    snapshot = store.snapshot()
+    assert snapshot.goal(A).closure_reason is ClosureReason.CANCELLED
+    assert snapshot.open_goal_for(snapshot.goal(B).dedup_key) == snapshot.goal(B)
+
+
+def test_job_outstanding_on_two_goals_refused(store: GoalStore) -> None:
+    seeded(store, "a", "b")
+    with store.transaction() as uow:
+        uow.save_goal(goal("a", outstanding_jobs=frozenset({JOB})))
+    with pytest.raises(StoreError), store.transaction() as uow:
+        uow.save_goal(goal("b", outstanding_jobs=frozenset({JOB})))
+
+
+# --------------------------------------------------------------------- events
+
+
+def test_events_recorded_once(store: GoalStore) -> None:
+    with store.transaction() as uow:
+        assert uow.record_event(event())
+        assert not uow.record_event(event())
+    with store.transaction() as uow:
+        assert not uow.record_event(event())
+        assert uow.record_event(event("evt_2"))
+
+
+def test_rolled_back_event_can_be_recorded_again(store: GoalStore) -> None:
+    def record_then_fail() -> None:
+        with store.transaction() as uow:
+            uow.record_event(event())
+            raise RuntimeError("crash before commit")
+
+    with pytest.raises(RuntimeError):
+        record_then_fail()
+    with store.transaction() as uow:
+        assert uow.record_event(event())
+
+
+def test_event_for_unknown_goal_is_accepted(store: GoalStore) -> None:
+    late = event(
+        kind=EventKind.OUTCOME,
+        outcome=Outcome(
+            goal_id=GoalId("long_gone"),
+            attempt_id=AttemptId("long_gone/attempt-1"),
+            status=OutcomeStatus.SUCCEEDED,
+            usage=Usage(gpu_hours=1),
+        ),
+    )
+    with store.transaction() as uow:
+        assert uow.record_event(late)
+
+
+# ------------------------------------------------------------------ decisions
+
+
+def test_decisions_round_trip_in_order(store: GoalStore) -> None:
+    seeded(store, "a")
+    first = decision(
+        alternatives=(
+            Alternative(subject=A, selected=True, reason="unblocks the comparison"),
+            Alternative(subject=DedupKey("dk_x"), selected=False, reason="out of scope"),
+        )
+    )
+    second = decision(
+        "dec_2", action=DecisionAction.DELIVER_PARTIAL, goal_id=None, objective_id=OBJ
+    )
+    with store.transaction() as uow:
+        uow.record_decision(first)
+        uow.record_decision(second)
+    assert store.decisions() == [first, second]
+
+
+def test_duplicate_decision_refused(store: GoalStore) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        uow.record_decision(decision())
+    with pytest.raises(ConflictError), store.transaction() as uow:
+        uow.record_decision(decision())
+
+
+def test_decision_for_unknown_goal_refused(store: GoalStore) -> None:
+    seeded(store)
+    with pytest.raises(StoreError), store.transaction() as uow:
+        uow.record_decision(decision(goal_id=GoalId("ghost")))
+
+
+# ----------------------------------------------------------------- dispatches
+
+
+def test_decision_transition_and_dispatch_commit_together(store: GoalStore) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        active = walk(uow, uow.snapshot().goal(A), GoalState.READY, GoalState.ACTIVE)
+        uow.record_decision(decision())
+        uow.enqueue_dispatch(dispatch())
+    assert store.snapshot().goal(A) == active
+    assert [d.id for d in store.decisions()] == ["dec_1"]
+    assert store.pending_dispatches() == [dispatch()]
+
+
+def test_failed_transaction_leaves_no_dispatch(store: GoalStore) -> None:
+    seeded(store, "a")
+
+    def dispatch_then_crash() -> None:
+        with store.transaction() as uow:
+            walk(uow, uow.snapshot().goal(A), GoalState.READY, GoalState.ACTIVE)
+            uow.record_decision(decision())
+            uow.enqueue_dispatch(dispatch())
+            raise RuntimeError("crash before commit")
+
+    with pytest.raises(RuntimeError):
+        dispatch_then_crash()
+    assert store.pending_dispatches() == []
+    assert store.decisions() == []
+    assert store.snapshot().goal(A).state is GoalState.CANDIDATE
+
+
+def test_pending_dispatches_in_request_order(store: GoalStore) -> None:
+    seeded(store, "a", "b")
+    with store.transaction() as uow:
+        uow.record_decision(decision())
+        for request in (dispatch(1), dispatch(1, goal_id=B), dispatch(2)):
+            uow.enqueue_dispatch(request)
+    assert [r.attempt_id for r in store.pending_dispatches()] == [
+        "a/attempt-1",
+        "b/attempt-1",
+        "a/attempt-2",
+    ]
+
+
+def test_mark_dispatched(store: GoalStore, clock: ManualClock) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        uow.record_decision(decision())
+        uow.enqueue_dispatch(dispatch())
+    sent_at = clock.advance(timedelta(seconds=5))
+    with store.transaction() as uow:
+        sent = uow.mark_dispatched(dispatch().attempt_id)
+        assert uow.mark_dispatched(dispatch().attempt_id) == sent  # idempotent
+    assert sent.sent_at == sent_at
+    assert store.pending_dispatches() == []
+    assert store.dispatch_request(dispatch().attempt_id) == sent
+
+
+def test_mark_unknown_dispatch_refused(store: GoalStore) -> None:
+    with pytest.raises(StoreError), store.transaction() as uow:
+        uow.mark_dispatched(AttemptId("nope"))
+
+
+def test_dispatch_request_lookup(store: GoalStore) -> None:
+    assert store.dispatch_request(AttemptId("nope")) is None
+
+
+def test_duplicate_dispatch_refused(store: GoalStore) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        uow.record_decision(decision())
+        uow.enqueue_dispatch(dispatch())
+    with pytest.raises(ConflictError), store.transaction() as uow:
+        uow.enqueue_dispatch(dispatch())
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [dispatch(goal_id=GoalId("ghost")), dispatch(decision_id="dec_missing")],
+    ids=["unknown-goal", "unknown-decision"],
+)
+def test_dispatch_references_must_exist(store: GoalStore, request_: DispatchRequest) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        uow.record_decision(decision())
+    with pytest.raises(StoreError), store.transaction() as uow:
+        uow.enqueue_dispatch(request_)
+
+
+def test_new_dispatch_must_be_unsent(store: GoalStore) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        uow.record_decision(decision())
+    already_sent = DispatchRequest(
+        attempt_id=AttemptId("a/attempt-1"),
+        goal_id=A,
+        decision_id=DecisionId("dec_1"),
+        allowance=Allowance(goal_id=A, amount=Usage()),
+        requested_at=NOW,
+        sent_at=NOW,
+    )
+    with pytest.raises(StoreError, match="sent"), store.transaction() as uow:
+        uow.enqueue_dispatch(already_sent)

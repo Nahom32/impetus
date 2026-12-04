@@ -10,7 +10,6 @@ from impetus.core.budget import Allowance, Usage
 from impetus.core.clock import ManualClock
 from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId
 from impetus.core.lifecycle import GoalState
-from impetus.core.protocols import GoalStore, UnitOfWork
 from impetus.core.records import (
     Checkpoint,
     Decision,
@@ -25,13 +24,6 @@ from tests.factories import JOB, NOW, OBJ, evidence, goal, objective
 
 def open_store(path: Path) -> SQLiteGoalStore:
     return SQLiteGoalStore(path, clock=ManualClock(NOW))
-
-
-def test_conforms_to_protocols(tmp_path: Path) -> None:
-    store: GoalStore = open_store(tmp_path / "db")
-    assert isinstance(store, GoalStore)
-    with store.transaction() as uow:
-        assert isinstance(uow, UnitOfWork)
 
 
 def test_rich_goal_survives_reopen(tmp_path: Path) -> None:
