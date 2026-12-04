@@ -24,6 +24,7 @@ from impetus.core.records import (
     Checkpoint,
     Decision,
     DecisionAction,
+    DispatchRequest,
     Event,
     EventKind,
     Goal,
@@ -239,3 +240,25 @@ def test_deadline_ordering_is_preserved() -> None:
     obj = objective(deadline=NOW + timedelta(hours=1))
     assert obj.deadline is not None
     assert obj.deadline > obj.created_at
+
+
+class TestDispatchRequest:
+    def request(self, **overrides: object) -> DispatchRequest:
+        gid = GoalId("goal_a")
+        fields: dict[str, object] = {
+            "attempt_id": AttemptId("goal_a/attempt-1"),
+            "goal_id": gid,
+            "decision_id": DecisionId("dec_1"),
+            "allowance": Allowance(goal_id=gid, amount=Usage(gpu_hours=1)),
+            "requested_at": NOW,
+        }
+        return DispatchRequest(**(fields | overrides))  # type: ignore[arg-type]
+
+    def test_pending_until_sent(self) -> None:
+        assert self.request().is_pending
+        assert not self.request(sent_at=NOW).is_pending
+
+    def test_allowance_must_match_goal(self) -> None:
+        other = Allowance(goal_id=GoalId("goal_b"), amount=Usage())
+        with pytest.raises(ValueError, match="different goal"):
+            self.request(allowance=other)

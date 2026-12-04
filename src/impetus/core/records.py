@@ -352,6 +352,36 @@ class Goal:
         return replace(self, state=target, closure_reason=closure_reason, **changes)
 
 
+# ------------------------------------------------------------------- dispatches
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DispatchRequest:
+    """A durable request to hand a goal to the executor.
+
+    Written in the same transaction as the decision and goal transition that
+    caused it, so a crash can never leave one without the other. ``sent_at`` is
+    set once the execution adapter has accepted the request.
+    """
+
+    attempt_id: AttemptId
+    goal_id: GoalId
+    decision_id: DecisionId
+    allowance: Allowance
+    requested_at: datetime
+    sent_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        _require_aware("requested_at", self.requested_at)
+        _require_aware("sent_at", self.sent_at)
+        if self.allowance.goal_id != self.goal_id:
+            raise ValueError("allowance belongs to a different goal")
+
+    @property
+    def is_pending(self) -> bool:
+        return self.sent_at is None
+
+
 # --------------------------------------------------------------------- capabilities
 
 

@@ -7,14 +7,16 @@ methods, but that check covers names only, not signatures; mypy checks the rest.
 """
 
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from impetus.core.budget import Allowance
-from impetus.core.ids import AttemptId, EventId
+from impetus.core.ids import AttemptId
 from impetus.core.records import (
     Capability,
     Decision,
+    DispatchRequest,
     Event,
     EventKind,
     Goal,
@@ -84,18 +86,70 @@ class PlannerAdapter(Protocol):
     def dispatch(self, goal: Goal, allowance: Allowance, attempt_id: AttemptId) -> None: ...
 
 
+class StoreError(Exception):
+    """A store operation was refused; the transaction should be rolled back."""
+
+
+class ConflictError(StoreError):
+    """A record with the same identity already exists."""
+
+
 @runtime_checkable
-class GoalStore(Protocol):
-    """Durable home of objectives, goals, decisions, and processed events."""
+class UnitOfWork(Protocol):
+    """Reads and writes inside one store transaction.
+
+    Everything written through a unit of work commits together or not at all,
+    so a goal transition, the decision behind it, and the dispatch request it
+    produces are never persisted separately. ``snapshot`` reflects the writes
+    made so far in this transaction and nothing committed by anyone else since
+    it began.
+    """
 
     def snapshot(self) -> Snapshot: ...
 
+    def record_event(self, event: Event) -> bool:
+        """Persist an event. Returns False, writing nothing, if it was already recorded."""
+        ...
+
     def save_objective(self, objective: Objective) -> None: ...
 
-    def save_goal(self, goal: Goal) -> None: ...
+    def save_goal(self, goal: Goal) -> None:
+        """Insert or update a goal.
+
+        New goals must be Candidates, and an update must be a legal lifecycle move
+        from the stored state. Raises ``StoreError`` or ``LifecycleError`` otherwise.
+        """
+        ...
 
     def record_decision(self, decision: Decision) -> None: ...
 
-    def mark_processed(self, event_id: EventId) -> bool:
-        """Record that an event was applied. Returns False if it already was."""
+    def enqueue_dispatch(self, request: DispatchRequest) -> None: ...
+
+    def mark_dispatched(self, attempt_id: AttemptId) -> DispatchRequest:
+        """Record that the executor accepted a request; returns the updated request."""
+        ...
+
+
+@runtime_checkable
+class GoalStore(Protocol):
+    """Durable home of objectives, goals, decisions, events, and dispatch requests.
+
+    Each ``transaction`` validates the snapshot invariants before committing; if
+    they fail, nothing is written and ``SnapshotError`` propagates.
+    """
+
+    def transaction(self) -> AbstractContextManager[UnitOfWork]: ...
+
+    def snapshot(self) -> Snapshot:
+        """A consistent read outside any transaction."""
+        ...
+
+    def pending_dispatches(self) -> Sequence[DispatchRequest]:
+        """Requests not yet accepted by the executor, oldest first."""
+        ...
+
+    def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None: ...
+
+    def decisions(self) -> Sequence[Decision]:
+        """All recorded decisions, oldest first."""
         ...
