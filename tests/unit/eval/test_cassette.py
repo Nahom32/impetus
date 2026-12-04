@@ -91,3 +91,14 @@ def test_spread() -> None:
     assert str(spread([5.0])) == "5"
     with pytest.raises(ValueError, match="no values"):
         spread([])
+
+
+def test_pruning_drops_replies_nothing_asked_for(tmp_path: Path) -> None:
+    cassette = Cassette.open(tmp_path / "c.json")
+    cassette.put("asked", 0, {"a": 1})
+    cassette.put("asked", 1, {"a": 2})
+    cassette.put("stale", 0, {"b": 1})
+    cassette.used.clear()
+    cassette.get("asked", 0)
+    assert cassette.prune() == 2
+    assert cassette.entries == {"asked": [{"a": 1}]}

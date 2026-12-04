@@ -90,6 +90,12 @@ class Models:
         for cassette in self.cassettes.values():
             cassette.save()
 
+    def prune(self) -> int:
+        """After a complete recording, drop replies nothing asked for."""
+        dropped = sum(c.prune() for c in self.cassettes.values())
+        self.save()
+        return dropped
+
     def misses(self) -> int:
         return sum(t.misses for tallies in self.tallies.values() for t in tallies)
 

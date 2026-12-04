@@ -300,6 +300,10 @@ def _eval_llm(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if args.record and levels == [1, 2, 3]:
+        dropped = store.prune()
+        if dropped:
+            print(f"dropped {dropped} recorded repl(ies) no prompt asks for any more")
     output = args.output or Path("docs/llm-evaluation.md")
     runs = write(results, store.usage(), args.repeat, output)
     live = sum(u["live calls"] for u in store.usage().values())
