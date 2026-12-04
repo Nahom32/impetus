@@ -11,8 +11,8 @@ from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from impetus.core.budget import Allowance
-from impetus.core.ids import AttemptId
+from impetus.core.budget import Allowance, Usage
+from impetus.core.ids import AttemptId, EventId
 from impetus.core.records import (
     Capability,
     Decision,
@@ -21,6 +21,8 @@ from impetus.core.records import (
     EventKind,
     Feasibility,
     Goal,
+    Interpretation,
+    ModelReply,
     Objective,
     Proposal,
 )
@@ -51,6 +53,33 @@ class Motive(Protocol):
         ...
 
     def propose(self, event: Event, snapshot: Snapshot) -> Sequence[Proposal]: ...
+
+
+@runtime_checkable
+class Interpreter(Protocol):
+    """Adds meaning to an event, e.g. by classifying free text.
+
+    Interpretations are recorded as events of their own, keyed by the
+    interpreter's name and version and the source event, so each event is
+    interpreted once per interpreter version, however often it is replayed.
+    Like motives, interpreters get a read-only snapshot and must not have side
+    effects other than calling models.
+    """
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def version(self) -> str:
+        """Change this when the interpreter's behaviour changes, to reinterpret events."""
+        ...
+
+    @property
+    def subscriptions(self) -> frozenset[EventKind]: ...
+
+    def interpret(self, event: Event, snapshot: Snapshot) -> Interpretation | None:
+        """Return ``None`` if the event is not something this interpreter reads."""
+        ...
 
 
 @runtime_checkable
@@ -93,6 +122,37 @@ class PlannerAdapter(Protocol):
     """
 
     def dispatch(self, goal: Goal, allowance: Allowance, attempt_id: AttemptId) -> None: ...
+
+
+@runtime_checkable
+class ModelClient(Protocol):
+    """A language model behind a provider's API.
+
+    ``usage`` on each reply is charged to the objective the call served, in the
+    same resource units as the rest of the budget (e.g. ``model_tokens``).
+    """
+
+    @property
+    def provider(self) -> str: ...
+
+    @property
+    def model(self) -> str: ...
+
+    def complete(self, prompt: str, *, system: str = "") -> ModelReply: ...
+
+    def estimate(self, prompt: str, *, system: str = "") -> Usage:
+        """The expected cost of ``complete`` with these arguments."""
+        ...
+
+
+@runtime_checkable
+class Embedder(Protocol):
+    """Maps texts to vectors whose cosine similarity reflects meaning."""
+
+    @property
+    def model(self) -> str: ...
+
+    def embed(self, texts: Sequence[str]) -> Sequence[Sequence[float]]: ...
 
 
 class StoreError(Exception):
@@ -167,6 +227,10 @@ class GoalStore(Protocol):
         ...
 
     def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None: ...
+
+    def has_event(self, event_id: EventId) -> bool:
+        """Whether an event with this ID has been recorded (and committed)."""
+        ...
 
     def decisions(self) -> Sequence[Decision]:
         """All recorded decisions, oldest first."""

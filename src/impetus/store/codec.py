@@ -3,8 +3,9 @@
 Encoders return JSON-native values (dicts, lists, strings, numbers); ``dumps``
 turns them into canonical text. Decoders invert them exactly, so
 ``decode_x(encode_x(r)) == r`` for every record whose free-form ``data`` and
-``payload`` mappings hold only JSON-native values. Tuples inside those mappings
-come back as lists; anything that is not JSON-serializable is refused.
+``payload`` mappings hold only JSON-native values (records deep-freeze those
+mappings, so lists and tuples compare equal after a round trip). Anything that
+is not JSON-serializable is refused.
 """
 
 import json
@@ -67,10 +68,23 @@ def decode_optional_time(text: str | None) -> datetime | None:
 
 
 def encode_mapping(value: Mapping[str, object]) -> JSON:
-    """Copy a free-form mapping, checking it is JSON-native."""
-    plain = dict(value)
+    """Copy a free-form mapping as plain JSON values, checking it is JSON-native.
+
+    Records hold these mappings deep-frozen; this turns proxies back into dicts
+    and tuples into lists.
+    """
+    plain = _thaw(value)
+    assert isinstance(plain, dict)
     dumps(plain)
     return plain
+
+
+def _thaw(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {key: _thaw(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_thaw(item) for item in value]
+    return value
 
 
 # ----------------------------------------------------------------------- budget

@@ -150,5 +150,8 @@ class MemoryGoalStore:
     def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None:
         return self._committed().dispatches.get(attempt_id)
 
+    def has_event(self, event_id: EventId) -> bool:
+        return event_id in self._committed().events
+
     def decisions(self) -> Sequence[Decision]:
         return list(self._committed().decisions.values())

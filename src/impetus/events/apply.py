@@ -11,22 +11,34 @@ attempt's final outcome arrives. Until then the reservation covers it. On
 settlement the used part of the allowance becomes spend, the rest stays
 reserved for the goal, and any overrun is recorded as spend as reported.
 
+An observation may report what producing it cost in ``data["usage"]`` (an
+interpreter's model calls, for example). That is charged as spend to the
+observation's objective, once, because the event is applied once.
+
 A goal that is already Satisfied or Closed keeps its reservation while its jobs
 run. A late final outcome for it is settled the same way, without reopening the
 goal, and once no jobs remain its unused allowance goes back to the budget.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from impetus.core.budget import Allowance, Usage
 from impetus.core.ids import GoalId, ObjectiveId
 from impetus.core.lifecycle import TERMINAL_STATES
 from impetus.core.protocols import Clock, GoalStore, UnitOfWork
-from impetus.core.records import Event, EventKind, Evidence, Goal, Objective, Outcome
+from impetus.core.records import (
+    Event,
+    EventKind,
+    Evidence,
+    Goal,
+    Objective,
+    Outcome,
+    observed_evidence,
+)
 from impetus.core.snapshot import Snapshot
 from impetus.events.adapter import EventAdapter, RawInput
 from impetus.events.dedup import Applied, apply_once
-from impetus.events.sources.observation import evidence_of
 from impetus.events.wake import WAKEABLE_STATES, is_met, wake
 
 
@@ -78,8 +90,12 @@ def apply_event(uow: UnitOfWork, event: Event) -> Effects:
         case EventKind.OUTCOME:
             assert event.outcome is not None
             _apply_outcome(uow, changes, event, event.outcome)
-        case EventKind.OBSERVATION if event.goal_id is not None:
-            _attach(changes, event.goal_id, (evidence_of(event),))
+        case EventKind.OBSERVATION:
+            evidence = observed_evidence(event)
+            if event.goal_id is not None:
+                _attach(changes, event.goal_id, (evidence,))
+            if "usage" in evidence.data:
+                _charge(changes, event, evidence.data["usage"])
         case _:
             pass
     _wake_goals(changes, event)
@@ -88,6 +104,29 @@ def apply_event(uow: UnitOfWork, event: Event) -> Effects:
     for goal in changes.goals.values():
         uow.save_goal(goal)
     return changes.effects()
+
+
+def _charge(changes: _Changes, event: Event, reported: object) -> None:
+    """Record what producing an observation cost, e.g. an interpreter's model calls."""
+    goal = None if event.goal_id is None else changes.goal(event.goal_id)
+    objective_id = event.objective_id or (None if goal is None else goal.objective_id)
+    if objective_id is None or objective_id not in changes.snapshot.objectives:
+        changes.notes.append(f"usage reported by {event.id} has no known objective to charge")
+        return
+    try:
+        if not isinstance(reported, Mapping):
+            raise TypeError(f"expected a mapping, got {type(reported).__name__}")
+        usage = Usage({str(k): float(v) for k, v in reported.items()})
+    except (TypeError, ValueError) as exc:
+        changes.notes.append(f"usage reported by {event.id} is malformed: {exc}")
+        return
+    if usage.is_zero:
+        return
+    objective = changes.objective(objective_id)
+    changes.objectives[objective_id] = replace(
+        objective, budget=replace(objective.budget, spent=objective.budget.spent + usage)
+    )
+    changes.settled = usage if changes.settled is None else changes.settled + usage
 
 
 def _attach(changes: _Changes, goal_id: GoalId, evidence: tuple[Evidence, ...]) -> None:

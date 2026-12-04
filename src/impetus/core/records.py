@@ -1,7 +1,9 @@
 """Core records shared by every module.
 
-All records are frozen dataclasses. Mapping fields are copied into read-only
-proxies on construction, so a record handed to a plugin cannot be mutated.
+All records are frozen dataclasses. Free-form mapping fields (``data``,
+``payload``) are deep-frozen on construction: nested mappings become read-only
+proxies and lists become tuples, so a record handed to a plugin cannot be
+mutated through anything it contains.
 Timestamps must be timezone-aware.
 """
 
@@ -31,8 +33,22 @@ from impetus.core.lifecycle import (
 )
 
 
+def deep_freeze(value: object) -> object:
+    """A read-only copy: mappings become proxies, lists and tuples become tuples,
+    sets become frozensets, recursively. Other values are returned as is."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: deep_freeze(item) for key, item in value.items()})
+    if isinstance(value, list | tuple):
+        return tuple(deep_freeze(item) for item in value)
+    if isinstance(value, set | frozenset):
+        return frozenset(deep_freeze(item) for item in value)
+    return value
+
+
 def _freeze(record: object, name: str, value: Mapping[str, object]) -> None:
-    object.__setattr__(record, name, MappingProxyType(dict(value)))
+    """Store a free-form mapping field as a deeply read-only copy, so nothing
+    reachable from a record can be changed in place."""
+    object.__setattr__(record, name, deep_freeze(value))
 
 
 def _require_aware(name: str, value: datetime | None) -> None:
@@ -142,6 +158,28 @@ class Event:
             elif self.goal_id != self.outcome.goal_id:
                 raise ValueError("event goal_id does not match its outcome")
         _freeze(self, "payload", self.payload)
+
+
+def observed_evidence(event: Event) -> Evidence:
+    """The evidence an ``OBSERVATION`` event carries in its payload.
+
+    The payload holds ``claim`` and optionally ``refs`` and ``data``; the source
+    and time come from the event.
+    """
+    if event.kind is not EventKind.OBSERVATION:
+        raise ValueError(f"{event.id} is a {event.kind} event, not an observation")
+    payload = event.payload
+    refs = payload.get("refs", ())
+    data = payload.get("data", {})
+    if not isinstance(refs, list | tuple) or not isinstance(data, Mapping):
+        raise ValueError(f"{event.id} has a malformed observation payload")
+    return Evidence(
+        source=event.provenance.source,
+        claim=str(payload["claim"]),
+        observed_at=event.occurred_at,
+        refs=tuple(str(ref) for ref in refs),
+        data=data,
+    )
 
 
 # ------------------------------------------------------------------- objectives
@@ -512,3 +550,62 @@ class Decision:
         if sum(alt.selected for alt in self.alternatives) > 1:
             raise ValueError("at most one alternative can be selected")
         object.__setattr__(self, "budgets", MappingProxyType(dict(self.budgets)))
+
+
+# ----------------------------------------------------------------------- models
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelReply:
+    """What a language model returned, and what the call cost."""
+
+    text: str
+    model: str
+    usage: Usage = field(default_factory=Usage)
+
+
+# --------------------------------------------------------------- interpretation
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Finding:
+    """One thing an interpreter concluded from an event."""
+
+    claim: str
+    refs: tuple[str, ...] = ()
+    data: Mapping[str, object] = field(default_factory=dict, hash=False)
+    confidence: float = 1.0
+    """How sure the interpreter is, from 0 to 1."""
+
+    def __post_init__(self) -> None:
+        _require_text("claim", self.claim)
+        if not 0.0 <= self.confidence <= 1.0:
+            raise ValueError(f"confidence must be between 0 and 1, got {self.confidence}")
+        _freeze(self, "data", self.data)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Interpretation:
+    """What an interpreter made of one event, and what that cost.
+
+    An interpretation with no findings is still worth recording: it says the
+    event was examined, so replays don't pay to examine it again.
+    """
+
+    interpreter: str
+    version: str
+    findings: tuple[Finding, ...] = ()
+    usage: Usage = field(default_factory=Usage)
+    model: str | None = None
+    """The model consulted, if any."""
+    notes: tuple[str, ...] = ()
+    """E.g. which layer answered, or why a model reply was rejected."""
+
+    def __post_init__(self) -> None:
+        _require_text("interpreter", self.interpreter)
+        _require_text("version", self.version)
+
+    @property
+    def confidence(self) -> float:
+        """The most confident finding's confidence, or 0 without findings."""
+        return max((f.confidence for f in self.findings), default=0.0)

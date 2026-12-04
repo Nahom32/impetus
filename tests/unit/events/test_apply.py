@@ -305,3 +305,61 @@ def test_late_callback_still_wakes_goals_waiting_on_its_job(
     snap = store.snapshot()
     assert snap.goal(A).state is GoalState.CLOSED
     assert snap.goal(C).state is GoalState.BLOCKED
+
+
+# ------------------------------------------------------------- reported usage
+
+
+def test_observation_usage_is_charged_to_its_objective(
+    store: GoalStore, processor: EventProcessor
+) -> None:
+    seed(store, reserved=Usage())
+    raw = Observation(
+        source="interpreter:intent",
+        claim="user asks for a baseline",
+        observed_at=NOW,
+        objective_id=OBJ,
+        data={"usage": {"model_tokens": 120}},
+    )
+    applied = processor.ingest(raw)
+    assert applied.result is not None
+    assert applied.result.settled == Usage(model_tokens=120)
+    assert store.snapshot().objective(OBJ).budget.spent == Usage(model_tokens=120)
+    assert processor.ingest(raw).duplicate
+    assert store.snapshot().objective(OBJ).budget.spent == Usage(model_tokens=120)
+
+
+def test_usage_charged_through_the_goals_objective(
+    store: GoalStore, processor: EventProcessor
+) -> None:
+    seed(store, goal("a"), reserved=Usage())
+    raw = Observation(
+        source="interpreter:intent",
+        claim="x",
+        observed_at=NOW,
+        goal_id=A,
+        data={"usage": {"model_tokens": 5}},
+    )
+    processor.ingest(raw)
+    assert store.snapshot().objective(OBJ).budget.spent == Usage(model_tokens=5)
+
+
+@pytest.mark.parametrize(
+    ("objective_id", "usage", "note"),
+    [
+        (None, {"model_tokens": 5}, "no known objective"),
+        (OBJ, {"model_tokens": -1}, "malformed"),
+        (OBJ, "lots", "malformed"),
+    ],
+)
+def test_uncharged_usage_is_noted(
+    store: GoalStore, processor: EventProcessor, objective_id: Any, usage: Any, note: str
+) -> None:
+    seed(store, reserved=Usage())
+    raw = Observation(
+        source="x", claim="y", observed_at=NOW, objective_id=objective_id, data={"usage": usage}
+    )
+    applied = processor.ingest(raw)
+    assert applied.result is not None
+    assert note in applied.result.notes[0]
+    assert store.snapshot().objective(OBJ).budget.spent == Usage()

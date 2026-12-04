@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from types import MappingProxyType
 
 import pytest
 
@@ -29,13 +30,16 @@ from impetus.core.records import (
     EventKind,
     Feasibility,
     FeasibilityProblem,
+    Finding,
     Goal,
     Infeasibility,
+    Interpretation,
     Outcome,
     OutcomeStatus,
     Provenance,
     WakeAt,
     WakeOnJob,
+    deep_freeze,
 )
 from tests.factories import JOB, NOW, OBJ, evidence, goal, objective, proposal
 
@@ -295,3 +299,54 @@ def test_cost_known_exactly_when_capability_exists() -> None:
 def test_feasibility_problem_needs_detail() -> None:
     with pytest.raises(ValueError, match="detail"):
         FeasibilityProblem(kind=Infeasibility.NOT_PERMITTED, detail="")
+
+
+# ------------------------------------------------------------------ deep freeze
+
+
+def test_deep_freeze_reaches_nested_values() -> None:
+    frozen = deep_freeze({"runs": ["A", {"splits": {"x"}}], "n": 1})
+    assert frozen == {"runs": ("A", {"splits": frozenset({"x"})}), "n": 1}
+    assert isinstance(frozen, MappingProxyType)
+    runs = frozen["runs"]
+    assert isinstance(runs, tuple)
+    assert isinstance(runs[1], MappingProxyType)
+
+
+def test_record_data_cannot_be_changed_through_nested_values() -> None:
+    runs = ["A"]
+    ev = evidence(data={"runs": runs, "config": {"split": "a"}})
+    runs.append("B")
+    assert ev.data["runs"] == ("A",)
+    config = ev.data["config"]
+    assert isinstance(config, MappingProxyType)
+    with pytest.raises(TypeError):
+        config["split"] = "b"  # type: ignore[index]
+
+
+# --------------------------------------------------------------- interpretation
+
+
+def test_finding_validation() -> None:
+    with pytest.raises(ValueError, match="claim"):
+        Finding(claim=" ")
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        Finding(claim="x", confidence=1.5)
+    finding = Finding(claim="x", data={"tags": ["a"]})
+    assert finding.data["tags"] == ("a",)
+
+
+def test_interpretation_confidence() -> None:
+    empty = Interpretation(interpreter="rules", version="1")
+    assert empty.confidence == 0.0
+    mixed = Interpretation(
+        interpreter="rules",
+        version="1",
+        findings=(Finding(claim="a", confidence=0.4), Finding(claim="b", confidence=0.9)),
+    )
+    assert mixed.confidence == 0.9
+
+
+def test_interpretation_needs_name_and_version() -> None:
+    with pytest.raises(ValueError, match="version"):
+        Interpretation(interpreter="rules", version="")

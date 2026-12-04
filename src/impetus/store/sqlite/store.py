@@ -422,6 +422,13 @@ class SQLiteGoalStore:
         with self._read() as conn:
             return _load_dispatch(conn, attempt_id)
 
+    def has_event(self, event_id: EventId) -> bool:
+        with self._read() as conn:
+            return (
+                conn.execute("SELECT 1 FROM events WHERE id = ?", (event_id,)).fetchone()
+                is not None
+            )
+
     def decisions(self) -> Sequence[Decision]:
         with self._read() as conn:
             return [

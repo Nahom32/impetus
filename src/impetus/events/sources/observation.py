@@ -49,21 +49,3 @@ def normalize(raw: Observation, *, received_at: datetime) -> Event:
         goal_id=raw.goal_id,
         payload=payload,
     )
-
-
-def evidence_of(event: Event) -> Evidence:
-    """The evidence an observation event carries."""
-    if event.kind is not EventKind.OBSERVATION:
-        raise ValueError(f"{event.id} is a {event.kind} event, not an observation")
-    payload = event.payload
-    refs = payload.get("refs", ())
-    data = payload.get("data", {})
-    if not isinstance(refs, list | tuple) or not isinstance(data, Mapping):
-        raise ValueError(f"{event.id} has a malformed observation payload")
-    return Evidence(
-        source=event.provenance.source,
-        claim=str(payload["claim"]),
-        observed_at=event.occurred_at,
-        refs=tuple(str(ref) for ref in refs),
-        data=data,
-    )

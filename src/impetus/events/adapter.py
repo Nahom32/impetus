@@ -2,14 +2,22 @@
 
 from impetus.core.protocols import Clock
 from impetus.core.records import Event
-from impetus.events.sources import callback, cancellation, observation, timer, user
+from impetus.events.sources import (
+    callback,
+    cancellation,
+    interpretation,
+    observation,
+    timer,
+    user,
+)
 from impetus.events.sources.callback import Callback
 from impetus.events.sources.cancellation import Cancellation
+from impetus.events.sources.interpretation import Interpreted
 from impetus.events.sources.observation import Observation
 from impetus.events.sources.timer import Timer
 from impetus.events.sources.user import UserRequest
 
-type RawInput = UserRequest | Observation | Callback | Timer | Cancellation
+type RawInput = UserRequest | Observation | Callback | Timer | Cancellation | Interpreted
 
 
 class EventAdapter:
@@ -35,3 +43,5 @@ class EventAdapter:
                 return timer.normalize(raw, received_at=received_at)
             case Cancellation():
                 return cancellation.normalize(raw, received_at=received_at)
+            case Interpreted():
+                return interpretation.normalize(raw, received_at=received_at)

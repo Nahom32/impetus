@@ -18,6 +18,7 @@ from impetus.core.records import (
     Proposal,
     WakeOnJob,
 )
+from impetus.core.snapshot import Snapshot
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 OBJ = ObjectiveId("obj_compare")
@@ -121,7 +122,14 @@ def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
     with store.transaction() as uow:
         uow.save_objective(objective(budget=Budget(limit=Usage(gpu_hours=10), reserved=reserved)))
         for target in goals:
-            uow.save_goal(goal(target.id, dependencies=target.dependencies))
+            uow.save_goal(
+                goal(
+                    target.id,
+                    objective_id=target.objective_id,
+                    target_outcome=target.target_outcome,
+                    dependencies=target.dependencies,
+                )
+            )
         for target in goals:
             current = uow.snapshot().goal(target.id)
             for state in _PATHS[target.state]:
@@ -130,3 +138,12 @@ def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
                 else:
                     current = current.transition(state, allowance=held(target.id))
                 uow.save_goal(current)
+
+
+def snapshot(*goals: Goal, objectives: tuple[Objective, ...] | None = None) -> Snapshot:
+    """A snapshot holding ``goals`` and, by default, the standard objective."""
+    return Snapshot(
+        taken_at=NOW,
+        objectives=objectives if objectives is not None else (objective(),),
+        goals=goals,
+    )
