@@ -7,7 +7,14 @@ import pytest
 from impetus.eval.baseline import QueueBaseline
 from impetus.eval.metrics import Metrics, measure
 from impetus.eval.scenario import Scenario
-from impetus.eval.scenarios import SINGLE, SUITE, THREE_AGREEING, WORKED_EXAMPLE
+from impetus.eval.scenarios import (
+    SINGLE,
+    SUITE,
+    THREE_AGREEING,
+    THREE_WITH_CRASHES,
+    WORKED_EXAMPLE,
+    WORKED_EXAMPLE_WITH_CRASH,
+)
 from impetus.eval.simulate import simulate
 from impetus.eval.systems import ImpetusSystem
 
@@ -53,3 +60,24 @@ def test_the_worked_example() -> None:
     assert queue.delivery == "delivered, over budget"
     assert queue.over_budget == {"gpu_hours": 2}
     assert queue.unnecessary == 1  # it ran explainer D
+
+
+def test_crashes_neither_repeat_work_nor_slow_resumption() -> None:
+    impetus, queue = both(THREE_WITH_CRASHES)
+    assert impetus.delivery == "delivered"
+    assert impetus.duplicates_after_restart == 0
+    assert impetus.time_to_resume == (timedelta(minutes=20), timedelta(minutes=30))
+    assert impetus.used == {"gpu_hours": 9}
+
+    assert queue.duplicates_after_restart == 2
+    assert queue.time_to_resume == (timedelta(hours=1), timedelta(hours=4))
+    assert queue.over_budget == {"gpu_hours": 5}
+    assert not queue.valid
+
+
+def test_a_crash_does_not_change_the_worked_example() -> None:
+    impetus, queue = both(WORKED_EXAMPLE_WITH_CRASH)
+    calm = measure(simulate(WORKED_EXAMPLE, ImpetusSystem))
+    assert (impetus.delivery, impetus.used, impetus.calls) == (calm.delivery, calm.used, calm.calls)
+    assert impetus.duplicates_after_restart == 0
+    assert queue.duplicates_after_restart == 1

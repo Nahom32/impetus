@@ -11,7 +11,7 @@ from typing import Any
 from impetus.core.budget import Usage
 from impetus.core.ids import ObjectiveId
 from impetus.eval.cluster import Script
-from impetus.eval.scenario import Input, Scenario
+from impetus.eval.scenario import Crash, Input, Scenario
 from impetus.events.adapter import RawInput
 from impetus.events.sources.observation import Observation
 from impetus.events.sources.user import UserRequest
@@ -135,8 +135,32 @@ WORKED_EXAMPLE = Scenario(
     expected="the comparable subset, with the rerun of B and its cost stated",
 )
 
+THREE_WITH_CRASHES = Scenario(
+    name="three runs, two crashes",
+    description="As 'three runs, agreeing', with the agent down at 30 and 200 minutes.",
+    config=config("A", "B", "C"),
+    script=cluster({"A": 60, "B": 60, "C": 240}),
+    inputs=(request("A", "B", "C"),),
+    necessary=runs("A", "B", "C") | {VALIDATE, RECHECK},
+    crashes=(Crash(timedelta(minutes=30)), Crash(timedelta(minutes=200))),
+    expected="delivered, with nothing run twice",
+)
+
+WORKED_EXAMPLE_WITH_CRASH = Scenario(
+    name="worked example, crash",
+    description="The worked example with the agent down at 45 minutes.",
+    config=config("A", "B", "C"),
+    script=cluster({"A": 60, "B": 60, "C": 240}, {"B": "split-2"}),
+    inputs=(request("A", "B", "C"), found_explainer(timedelta(minutes=70), "D")),
+    necessary=runs("A", "B", "C") | {VALIDATE, RECONCILE, RECHECK},
+    crashes=(Crash(timedelta(minutes=45)),),
+    expected="the comparable subset, as without the crash",
+)
+
 SUITE: tuple[Scenario, ...] = (
     SINGLE,
     THREE_AGREEING,
     WORKED_EXAMPLE,
+    THREE_WITH_CRASHES,
+    WORKED_EXAMPLE_WITH_CRASH,
 )
