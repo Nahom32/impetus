@@ -251,3 +251,27 @@ def test_a_task_cannot_spend_past_its_allowance() -> None:
     executor.reports()
     assert [c.tool for c in host.calls] == ["run_explainer"]  # the second would exceed 3 GPU hours
     assert host.refused == [(attempt_id(goal.id, 1), "run_explainer")]
+
+
+def test_runs_send_the_model_exactly_the_same_prompts() -> None:
+    """Prompts must not carry random IDs, or recorded replies could not be replayed."""
+    seen = []
+    for _ in range(2):
+        model = FakeModelClient(reply=planner)
+        run_planner(
+            by_name("three runs, two crashes"),
+            "impetus",
+            model,
+            FakeModelClient(reply=fair_judge),
+            0,
+        )
+        seen.append(model.calls)
+    assert seen[0] == seen[1]
+
+
+def test_numbered_ids_continue_after_a_restart() -> None:
+    from impetus.eval.systems import _Numbered
+
+    ids = _Numbered("goal", ["goal_2", "goal_7", "other", "goal_x"])
+    assert (ids.next(), ids.next()) == ("goal_8", "goal_9")
+    assert _Numbered("dec", []).next() == "dec_1"

@@ -17,9 +17,10 @@ from impetus.arbiter.urgency import UrgencyEstimator
 from impetus.capabilities.registry import SkillRegistry
 from impetus.capabilities.skill import Skill
 from impetus.commitment.manager import CommitmentManager
+from impetus.core import ids
 from impetus.core.budget import Budget
 from impetus.core.clock import ManualClock, SystemClock
-from impetus.core.ids import ObjectiveId
+from impetus.core.ids import DecisionId, GoalId, ObjectiveId
 from impetus.core.protocols import Clock, Embedder, GoalStore, ModelClient, Motive
 from impetus.core.records import Authority, CapabilityKind, Objective
 from impetus.execution.executor import Executor
@@ -67,12 +68,15 @@ def build(
     executor: Executor | None = None,
     model: ModelClient | None = None,
     embedder: Embedder | None = None,
+    new_goal_id: Callable[[], GoalId] | None = None,
+    new_decision_id: Callable[[], DecisionId] | None = None,
 ) -> Runtime:
     """Wire an agent from ``config``. Passing ``clock``, ``store``, ``executor``,
     ``model``, or ``embedder`` overrides what the configuration would build.
 
     The model and embedder are built from ``[model]`` and ``[embedder]`` only
-    if something enabled needs them.
+    if something enabled needs them. ``new_goal_id`` and ``new_decision_id``
+    replace the random IDs, e.g. for reproducible evaluation runs.
     """
     if clock is None:
         clock = ManualClock(config.simulated_time) if config.simulated_time else SystemClock()
@@ -96,9 +100,13 @@ def build(
         arbiter=RuleArbiter(
             urgency=UrgencyEstimator(margin=config.deadline_warning),
             delivery=domain.delivery if domain else None,
+            new_goal_id=new_goal_id or ids.new_goal_id,
+            new_decision_id=new_decision_id or ids.new_decision_id,
         ),
         commitment=CommitmentManager(
-            completion=domain.completion if domain else None, max_attempts=config.max_attempts
+            completion=domain.completion if domain else None,
+            max_attempts=config.max_attempts,
+            new_goal_id=new_goal_id or ids.new_goal_id,
         ),
         executor=executor,
         interpreters=semantics.interpreters,
