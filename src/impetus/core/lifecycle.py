@@ -6,7 +6,7 @@
                    |        +-> Blocked ---+--> Ready
     any open state -> Closed
 
-Satisfied and Closed are terminal.
+Satisfied and Closed are terminal. Closing a goal requires a ``ClosureReason``.
 """
 
 from collections.abc import Mapping
@@ -30,6 +30,17 @@ class GoalState(StrEnum):
     """Observable evidence passed the completion check."""
     CLOSED = "closed"
     """Ended without satisfaction; see the closure reason."""
+
+
+class ClosureReason(StrEnum):
+    CANCELLED = "cancelled"
+    """A user or policy withdrew the goal or its objective."""
+    EXPIRED = "expired"
+    """A deadline passed before the goal could be satisfied."""
+    FAILED = "failed"
+    """An unrecoverable failure; no remaining path can satisfy the goal."""
+    PARTIAL_DELIVERY = "partial_delivery"
+    """Every remaining path exceeds the budget; the useful partial result was delivered."""
 
 
 OPEN_STATES: Final = frozenset(
@@ -62,6 +73,10 @@ class LifecycleError(Exception):
     """Base class for lifecycle violations."""
 
 
+class ClosureReasonError(LifecycleError):
+    """Raised when a closure reason is missing for Closed or given for another state."""
+
+
 class IllegalTransitionError(LifecycleError):
     def __init__(self, source: GoalState, target: GoalState) -> None:
         super().__init__(f"illegal goal transition {source} -> {target}")
@@ -73,7 +88,22 @@ def can_transition(source: GoalState, target: GoalState) -> bool:
     return target in TRANSITIONS[source]
 
 
-def check_transition(source: GoalState, target: GoalState) -> None:
-    """Raise ``IllegalTransitionError`` unless ``source -> target`` is legal."""
+def check_closure_reason(state: GoalState, reason: ClosureReason | None) -> None:
+    """Require a closure reason exactly when ``state`` is Closed."""
+    if state is GoalState.CLOSED and reason is None:
+        raise ClosureReasonError("closing a goal requires a closure reason")
+    if state is not GoalState.CLOSED and reason is not None:
+        raise ClosureReasonError(f"closure reason {reason} given for {state} goal")
+
+
+def check_transition(
+    source: GoalState, target: GoalState, closure_reason: ClosureReason | None = None
+) -> None:
+    """Validate ``source -> target``.
+
+    Raises ``IllegalTransitionError`` if the move is not in the table, and
+    ``ClosureReasonError`` unless a reason is given exactly when closing.
+    """
     if not can_transition(source, target):
         raise IllegalTransitionError(source, target)
+    check_closure_reason(target, closure_reason)
