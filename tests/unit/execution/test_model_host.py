@@ -109,3 +109,33 @@ def test_end_to_end_a_goal_without_a_token_allowance_cannot_call_the_model(
     assert client.calls == []
     assert store.snapshot().goal(G).evidence[-1].claim == f"attempt {AID} failed"
     assert store.snapshot().objective(OBJ).budget.spent == Usage()
+
+
+def test_a_structured_reply_carries_facts_into_the_evidence(clock: ManualClock) -> None:
+    reply = (
+        '```json\n{"succeeded": true, "summary": "splits match",'
+        ' "data": {"eval_split": "split-1", "gone": null}}\n```'
+    )
+    client = FakeModelClient.always(reply)
+    executor = dispatch(ModelHost(client, clock, structured=True))
+    _, done = executor.reports()
+    assert done.outcome.status is OutcomeStatus.SUCCEEDED
+    [evidence] = done.outcome.evidence
+    assert (evidence.claim, dict(evidence.data)) == ("splits match", {"eval_split": "split-1"})
+
+
+def test_a_structured_reply_can_report_failure(clock: ManualClock) -> None:
+    client = FakeModelClient.always(
+        '{"succeeded": false, "summary": "the run crashed", "data": {}}'
+    )
+    _, done = dispatch(ModelHost(client, clock, structured=True)).reports()
+    assert done.outcome.status is OutcomeStatus.FAILED
+    assert done.outcome.evidence[0].claim == "the run crashed"
+
+
+def test_a_malformed_structured_reply_fails_the_job_and_is_kept(clock: ManualClock) -> None:
+    host = ModelHost(FakeModelClient.always("Sure! The splits match."), clock, structured=True)
+    _, done = dispatch(host).reports()
+    assert done.outcome.status is OutcomeStatus.FAILED
+    assert done.outcome.evidence[0].claim.startswith("malformed reply: not JSON")
+    assert host.malformed == [(AID, "Sure! The splits match.")]
