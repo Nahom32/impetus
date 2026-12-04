@@ -12,6 +12,7 @@ __all__ = [
     "JobRecord",
     "JobSpec",
     "JobStatus",
+    "Reconciliation",
     "Report",
     "Script",
     "SimulatedExecutor",

@@ -8,12 +8,13 @@ however often or in whatever order the executor delivers them.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from impetus.core.protocols import GoalStore
 from impetus.events.apply import Effects, EventProcessor
 from impetus.events.dedup import Applied
 from impetus.events.sources.callback import Callback
-from impetus.execution.dispatcher import Delivery, Dispatcher
+from impetus.execution.dispatcher import Delivery, Dispatcher, Reconciliation
 from impetus.execution.executor import Executor, Report
 
 
@@ -66,3 +67,14 @@ class ExecutionStage:
                 for report in self._executor.reports()
             )
         )
+
+    def reconcile(self, now: datetime) -> tuple[Reconciliation, Collected]:
+        """After a restart: match attempts against the executor's job records,
+        send what is pending without repeating anything, and apply the results
+        the store missed."""
+        reconciliation = self._dispatcher.reconcile(now)
+        replayed = tuple(
+            self._processor.ingest(to_callback(report, channel=self._channel))
+            for report in reconciliation.reports
+        )
+        return reconciliation, Collected(replayed)
