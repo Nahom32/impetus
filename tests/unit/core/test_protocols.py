@@ -1,4 +1,7 @@
-"""Minimal implementations prove the protocols are implementable and checkable."""
+"""Minimal implementations prove the protocols are implementable and checkable.
+
+Store protocols are exercised by the real stores in tests/contract.
+"""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -11,7 +14,6 @@ from impetus.core.protocols import (
     Arbiter,
     CapabilityRegistry,
     Clock,
-    GoalStore,
     Motive,
     PlannerAdapter,
 )
@@ -23,7 +25,6 @@ from impetus.core.records import (
     Event,
     EventKind,
     Goal,
-    Objective,
     Proposal,
     Provenance,
 )
@@ -81,41 +82,12 @@ class RecordingPlanner:
         self.dispatched.append(attempt_id)
 
 
-class MemoryStore:
-    def __init__(self) -> None:
-        self.objectives: dict[str, Objective] = {}
-        self.goals: dict[str, Goal] = {}
-        self.decisions: list[Decision] = []
-        self.processed: set[EventId] = set()
-
-    def snapshot(self) -> Snapshot:
-        return Snapshot(
-            taken_at=NOW, objectives=self.objectives.values(), goals=self.goals.values()
-        )
-
-    def save_objective(self, objective: Objective) -> None:
-        self.objectives[objective.id] = objective
-
-    def save_goal(self, goal: Goal) -> None:
-        self.goals[goal.id] = goal
-
-    def record_decision(self, decision: Decision) -> None:
-        self.decisions.append(decision)
-
-    def mark_processed(self, event_id: EventId) -> bool:
-        if event_id in self.processed:
-            return False
-        self.processed.add(event_id)
-        return True
-
-
 # Static conformance: mypy fails here if an implementation drifts from its protocol.
 _clock: Clock = FixedClock()
 _motive: Motive = EchoMotive()
 _registry: CapabilityRegistry = DictRegistry()
 _arbiter: Arbiter = WaitArbiter()
 _planner: PlannerAdapter = RecordingPlanner()
-_store: GoalStore = MemoryStore()
 
 
 @pytest.mark.parametrize(
@@ -126,7 +98,6 @@ _store: GoalStore = MemoryStore()
         (_registry, CapabilityRegistry),
         (_arbiter, Arbiter),
         (_planner, PlannerAdapter),
-        (_store, GoalStore),
     ],
 )
 def test_runtime_checkable(instance: object, protocol: type) -> None:
@@ -142,19 +113,13 @@ def test_incomplete_implementation_is_rejected() -> None:
 
 
 def test_protocols_compose_into_one_decision_cycle() -> None:
-    store = MemoryStore()
-    store.save_objective(objective())
-    store.save_goal(goal("goal_a"))
+    snapshot = Snapshot(taken_at=NOW, objectives=[objective()], goals=[goal("goal_a")])
     event = Event(
         id=EventId("evt_1"),
         kind=EventKind.OBSERVATION,
         occurred_at=NOW,
         provenance=Provenance(source="test", received_at=NOW),
     )
-    assert store.mark_processed(event.id)
-    assert not store.mark_processed(event.id)
-
-    snapshot = store.snapshot()
     motive = EchoMotive()
     proposals = motive.propose(event, snapshot) if event.kind in motive.subscriptions else []
     registry = DictRegistry(
@@ -166,7 +131,6 @@ def test_protocols_compose_into_one_decision_cycle() -> None:
         )
     )
     decision = WaitArbiter().decide(event, snapshot, proposals, registry)
-    store.record_decision(decision)
 
     planner = RecordingPlanner()
     planner.dispatch(
@@ -176,6 +140,5 @@ def test_protocols_compose_into_one_decision_cycle() -> None:
     )
 
     assert len(proposals) == 1
-    assert store.decisions == [decision]
     assert decision.action is DecisionAction.WAIT
     assert planner.dispatched == [AttemptId("goal_a/attempt-1")]

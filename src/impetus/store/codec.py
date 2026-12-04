@@ -1,0 +1,288 @@
+"""JSON encoding of core records for persistence.
+
+Encoders return JSON-native values (dicts, lists, strings, numbers); ``dumps``
+turns them into canonical text. Decoders invert them exactly, so
+``decode_x(encode_x(r)) == r`` for every record whose free-form ``data`` and
+``payload`` mappings hold only JSON-native values. Tuples inside those mappings
+come back as lists; anything that is not JSON-serializable is refused.
+"""
+
+import json
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any, cast
+
+from impetus.core.budget import Allowance, Budget, Usage
+from impetus.core.ids import AttemptId, DedupKey, EventId, GoalId, JobId, ObjectiveId
+from impetus.core.records import (
+    Alternative,
+    Authority,
+    AuthorityKind,
+    Event,
+    EventKind,
+    Evidence,
+    Objective,
+    Outcome,
+    OutcomeStatus,
+    Provenance,
+    WakeAt,
+    WakeCondition,
+    WakeOnEvent,
+    WakeOnGoal,
+    WakeOnJob,
+)
+
+type JSON = dict[str, Any]
+
+
+class CodecError(ValueError):
+    """A value cannot be encoded or decoded."""
+
+
+def dumps(value: object) -> str:
+    try:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise CodecError(f"value is not JSON-serializable: {exc}") from exc
+
+
+def loads(text: str) -> Any:
+    return json.loads(text)
+
+
+def encode_time(value: datetime) -> str:
+    return value.isoformat()
+
+
+def decode_time(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+def encode_optional_time(value: datetime | None) -> str | None:
+    return None if value is None else encode_time(value)
+
+
+def decode_optional_time(text: str | None) -> datetime | None:
+    return None if text is None else decode_time(text)
+
+
+def encode_mapping(value: Mapping[str, object]) -> JSON:
+    """Copy a free-form mapping, checking it is JSON-native."""
+    plain = dict(value)
+    dumps(plain)
+    return plain
+
+
+# ----------------------------------------------------------------------- budget
+
+
+def encode_usage(usage: Usage) -> JSON:
+    return usage.as_dict()
+
+
+def decode_usage(data: Mapping[str, float]) -> Usage:
+    return Usage(data)
+
+
+def encode_budget(budget: Budget) -> JSON:
+    return {
+        "limit": encode_usage(budget.limit),
+        "spent": encode_usage(budget.spent),
+        "reserved": encode_usage(budget.reserved),
+    }
+
+
+def decode_budget(data: JSON) -> Budget:
+    return Budget(
+        limit=decode_usage(data["limit"]),
+        spent=decode_usage(data["spent"]),
+        reserved=decode_usage(data["reserved"]),
+    )
+
+
+def encode_allowance(allowance: Allowance) -> JSON:
+    return {"goal_id": allowance.goal_id, "amount": encode_usage(allowance.amount)}
+
+
+def decode_allowance(data: JSON) -> Allowance:
+    return Allowance(goal_id=GoalId(data["goal_id"]), amount=decode_usage(data["amount"]))
+
+
+# --------------------------------------------------------------------- evidence
+
+
+def encode_evidence(evidence: Evidence) -> JSON:
+    return {
+        "source": evidence.source,
+        "claim": evidence.claim,
+        "observed_at": encode_time(evidence.observed_at),
+        "refs": list(evidence.refs),
+        "data": encode_mapping(evidence.data),
+    }
+
+
+def decode_evidence(data: JSON) -> Evidence:
+    return Evidence(
+        source=data["source"],
+        claim=data["claim"],
+        observed_at=decode_time(data["observed_at"]),
+        refs=tuple(data["refs"]),
+        data=data["data"],
+    )
+
+
+# ----------------------------------------------------------------------- events
+
+
+def _encode_outcome(outcome: Outcome) -> JSON:
+    return {
+        "goal_id": outcome.goal_id,
+        "attempt_id": outcome.attempt_id,
+        "status": outcome.status.value,
+        "job_id": outcome.job_id,
+        "evidence": [encode_evidence(e) for e in outcome.evidence],
+        "artifacts": list(outcome.artifacts),
+        "usage": encode_usage(outcome.usage),
+    }
+
+
+def _decode_outcome(data: JSON) -> Outcome:
+    job_id = data["job_id"]
+    return Outcome(
+        goal_id=GoalId(data["goal_id"]),
+        attempt_id=AttemptId(data["attempt_id"]),
+        status=OutcomeStatus(data["status"]),
+        job_id=None if job_id is None else JobId(job_id),
+        evidence=tuple(decode_evidence(e) for e in data["evidence"]),
+        artifacts=tuple(data["artifacts"]),
+        usage=decode_usage(data["usage"]),
+    )
+
+
+def encode_event(event: Event) -> JSON:
+    provenance = event.provenance
+    return {
+        "id": event.id,
+        "kind": event.kind.value,
+        "occurred_at": encode_time(event.occurred_at),
+        "provenance": {
+            "source": provenance.source,
+            "received_at": encode_time(provenance.received_at),
+            "external_ref": provenance.external_ref,
+        },
+        "objective_id": event.objective_id,
+        "goal_id": event.goal_id,
+        "outcome": None if event.outcome is None else _encode_outcome(event.outcome),
+        "payload": encode_mapping(event.payload),
+    }
+
+
+def decode_event(data: JSON) -> Event:
+    provenance = data["provenance"]
+    objective_id, goal_id, outcome = data["objective_id"], data["goal_id"], data["outcome"]
+    return Event(
+        id=EventId(data["id"]),
+        kind=EventKind(data["kind"]),
+        occurred_at=decode_time(data["occurred_at"]),
+        provenance=Provenance(
+            source=provenance["source"],
+            received_at=decode_time(provenance["received_at"]),
+            external_ref=provenance["external_ref"],
+        ),
+        objective_id=None if objective_id is None else ObjectiveId(objective_id),
+        goal_id=None if goal_id is None else GoalId(goal_id),
+        outcome=None if outcome is None else _decode_outcome(outcome),
+        payload=data["payload"],
+    )
+
+
+# ------------------------------------------------------------------- objectives
+
+
+def encode_objective(objective: Objective) -> JSON:
+    permitted = objective.permitted_capabilities
+    return {
+        "id": objective.id,
+        "authority": {
+            "kind": objective.authority.kind.value,
+            "principal": objective.authority.principal,
+        },
+        "desired_outcome": objective.desired_outcome,
+        "scope": objective.scope,
+        "priority": objective.priority,
+        "budget": encode_budget(objective.budget),
+        "created_at": encode_time(objective.created_at),
+        "deadline": encode_optional_time(objective.deadline),
+        "permitted_capabilities": None if permitted is None else sorted(permitted),
+    }
+
+
+def decode_objective(data: JSON) -> Objective:
+    permitted = data["permitted_capabilities"]
+    return Objective(
+        id=ObjectiveId(data["id"]),
+        authority=Authority(
+            kind=AuthorityKind(data["authority"]["kind"]),
+            principal=data["authority"]["principal"],
+        ),
+        desired_outcome=data["desired_outcome"],
+        scope=data["scope"],
+        priority=data["priority"],
+        budget=decode_budget(data["budget"]),
+        created_at=decode_time(data["created_at"]),
+        deadline=decode_optional_time(data["deadline"]),
+        permitted_capabilities=None if permitted is None else frozenset(permitted),
+    )
+
+
+# ------------------------------------------------------------------ wake/goals
+
+
+def encode_wake_condition(condition: WakeCondition) -> JSON:
+    match condition:
+        case WakeOnJob(job_id):
+            return {"type": "job", "job_id": job_id}
+        case WakeOnGoal(goal_id):
+            return {"type": "goal", "goal_id": goal_id}
+        case WakeAt(at):
+            return {"type": "at", "at": encode_time(at)}
+        case WakeOnEvent(kind):
+            return {"type": "event", "kind": kind.value}
+
+
+def decode_wake_condition(data: JSON) -> WakeCondition:
+    match data["type"]:
+        case "job":
+            return WakeOnJob(JobId(data["job_id"]))
+        case "goal":
+            return WakeOnGoal(GoalId(data["goal_id"]))
+        case "at":
+            return WakeAt(decode_time(data["at"]))
+        case "event":
+            return WakeOnEvent(EventKind(data["kind"]))
+        case other:
+            raise CodecError(f"unknown wake condition type {other!r}")
+
+
+# -------------------------------------------------------------------- decisions
+
+
+def encode_budgets(budgets: Mapping[ObjectiveId, Budget]) -> JSON:
+    return {objective_id: encode_budget(b) for objective_id, b in budgets.items()}
+
+
+def decode_budgets(data: JSON) -> dict[ObjectiveId, Budget]:
+    return {ObjectiveId(k): decode_budget(v) for k, v in data.items()}
+
+
+def encode_alternative(alternative: Alternative) -> JSON:
+    return {
+        "subject": alternative.subject,
+        "selected": alternative.selected,
+        "reason": alternative.reason,
+    }
+
+
+def decode_alternative(data: JSON) -> Alternative:
+    subject = cast(GoalId | DedupKey, data["subject"])
+    return Alternative(subject=subject, selected=data["selected"], reason=data["reason"])
