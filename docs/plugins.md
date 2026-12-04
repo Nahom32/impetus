@@ -115,5 +115,27 @@ class TestMyHarnessHost(HostContract):
     ): ...  # make the job finish in your harness (or its test double)
 ```
 
-A harness that pushes updates rather than being polled can post them to
-`impetus serve` instead (see the server's documentation in `impetus serve --help`).
+## Pushing events and job updates: `impetus serve`
+
+A harness that pushes rather than being polled can run impetus as a server:
+
+```
+IMPETUS_TOKEN=... impetus serve --config agent.toml --port 8765
+```
+
+| Endpoint | Body | Reply |
+|---|---|---|
+| `GET /v1/health` | none (no token needed) | `status`, objectives, open goals, pending dispatches |
+| `POST /v1/inputs` | one input, the same JSON `impetus run` reads: `user_request`, `observation`, `cancellation`, or `timer` | each step: event ID, whether it was a repeat, and the decisions taken |
+| `POST /v1/reports` | `attempt_id`, `status` (`progress`, `succeeded`, `failed`, `cancelled`), and optionally `report_id`, `sequence`, `job_id`, `usage`, `artifacts`, `evidence` (`[{claim, refs, data}]`), `reported_at` | as above |
+
+- Every `POST` needs `Authorization: Bearer <token>`, where the token is in
+  `IMPETUS_TOKEN` (or the variable named by `--token-env`). `--no-auth` is for
+  local use only.
+- Retries are safe as long as posts carry stable IDs: a `message_id` or
+  `request_id` on inputs, and a `report_id` on reports. A redelivered post is
+  recognised and applied once.
+- The server also polls the configured executor every `--poll-seconds`, fires
+  deadline and wake-up timers, and sends dispatches and cancellations.
+- It reconciles with the executor on startup. On SIGINT or SIGTERM it stops
+  taking requests, lets the work in progress finish, and closes the store.
