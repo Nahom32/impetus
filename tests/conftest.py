@@ -1,4 +1,4 @@
-"""Every GoalStore implementation runs the same contract tests."""
+"""Shared fixtures. `store` runs a test once against every GoalStore implementation."""
 
 from collections.abc import Iterator
 from pathlib import Path
