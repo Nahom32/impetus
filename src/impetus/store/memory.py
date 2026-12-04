@@ -1,0 +1,132 @@
+"""In-memory GoalStore, for tests and simulations.
+
+A transaction works on a shallow copy of the store's state. Records are
+immutable, so copying the dictionaries is enough to isolate it; committing
+swaps the copy in, and rolling back discards it.
+"""
+
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+
+from impetus.core.clock import SystemClock
+from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId, ObjectiveId
+from impetus.core.protocols import Clock, ConflictError, StoreError
+from impetus.core.records import Decision, DispatchRequest, Event, Goal, Objective
+from impetus.core.snapshot import Snapshot
+from impetus.store.base import check_goal_write, check_new_dispatch
+
+
+@dataclass(slots=True)
+class _State:
+    objectives: dict[ObjectiveId, Objective] = field(default_factory=dict)
+    goals: dict[GoalId, Goal] = field(default_factory=dict)
+    events: dict[EventId, Event] = field(default_factory=dict)
+    decisions: dict[DecisionId, Decision] = field(default_factory=dict)
+    dispatches: dict[AttemptId, DispatchRequest] = field(default_factory=dict)
+
+    def copy(self) -> "_State":
+        return _State(
+            dict(self.objectives),
+            dict(self.goals),
+            dict(self.events),
+            dict(self.decisions),
+            dict(self.dispatches),
+        )
+
+    def snapshot(self, clock: Clock) -> Snapshot:
+        return Snapshot(
+            taken_at=clock.now(), objectives=self.objectives.values(), goals=self.goals.values()
+        )
+
+
+class MemoryUnitOfWork:
+    def __init__(self, state: _State, clock: Clock) -> None:
+        self._state = state
+        self._clock = clock
+        self._open = True
+
+    def _live(self) -> _State:
+        if not self._open:
+            raise StoreError("this unit of work has ended")
+        return self._state
+
+    def close(self) -> None:
+        self._open = False
+
+    def snapshot(self) -> Snapshot:
+        return self._live().snapshot(self._clock)
+
+    def record_event(self, event: Event) -> bool:
+        state = self._live()
+        if event.id in state.events:
+            return False
+        state.events[event.id] = event
+        return True
+
+    def save_objective(self, objective: Objective) -> None:
+        self._live().objectives[objective.id] = objective
+
+    def save_goal(self, goal: Goal) -> None:
+        state = self._live()
+        check_goal_write(
+            state.goals.get(goal.id), goal, objectives=state.objectives, goals=state.goals
+        )
+        state.goals[goal.id] = goal
+
+    def record_decision(self, decision: Decision) -> None:
+        state = self._live()
+        if decision.id in state.decisions:
+            raise ConflictError(f"decision {decision.id} already recorded")
+        state.decisions[decision.id] = decision
+
+    def enqueue_dispatch(self, request: DispatchRequest) -> None:
+        state = self._live()
+        existing = state.dispatches.get(request.attempt_id)
+        check_new_dispatch(request, existing=existing, goals=state.goals)
+        state.dispatches[request.attempt_id] = request
+
+    def mark_dispatched(self, attempt_id: AttemptId) -> DispatchRequest:
+        state = self._live()
+        request = state.dispatches.get(attempt_id)
+        if request is None:
+            raise StoreError(f"no dispatch request {attempt_id}")
+        if not request.is_pending:
+            return request
+        sent = replace(request, sent_at=self._clock.now())
+        state.dispatches[attempt_id] = sent
+        return sent
+
+
+class MemoryGoalStore:
+    def __init__(self, *, clock: Clock | None = None) -> None:
+        self._clock: Clock = clock or SystemClock()
+        self._state = _State()
+        self._in_transaction = False
+
+    @contextmanager
+    def transaction(self) -> Iterator[MemoryUnitOfWork]:
+        if self._in_transaction:
+            raise StoreError("transactions cannot be nested")
+        self._in_transaction = True
+        working = self._state.copy()
+        uow = MemoryUnitOfWork(working, self._clock)
+        try:
+            yield uow
+            self._state = working
+        finally:
+            uow.close()
+            self._in_transaction = False
+
+    def snapshot(self) -> Snapshot:
+        return self._state.snapshot(self._clock)
+
+    def pending_dispatches(self) -> Sequence[DispatchRequest]:
+        pending = (r for r in self._state.dispatches.values() if r.is_pending)
+        return sorted(pending, key=lambda r: r.requested_at)
+
+    def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None:
+        return self._state.dispatches.get(attempt_id)
+
+    def decisions(self) -> Sequence[Decision]:
+        return list(self._state.decisions.values())
