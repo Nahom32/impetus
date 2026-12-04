@@ -132,6 +132,28 @@ source_modules = [
 forbidden_modules = ["impetus.domains"]
 
 [[tool.importlinter.contracts]]
+name = "domain packs build on the core, not on its internals"
+type = "forbidden"
+# What the packs' own code imports; the plugin surface they use (runtime.domain)
+# may itself refer to the commitment module's CompletionCheck.
+allow_indirect_imports = true
+source_modules = ["impetus.domains"]
+forbidden_modules = [
+    "impetus.arbiter",
+    "impetus.commitment",
+    "impetus.store",
+    "impetus.events",
+    "impetus.execution",
+    "impetus.trace",
+    "impetus.eval",
+]
+
+[[tool.importlinter.contracts]]
+name = "domain packs are independent of each other"
+type = "independence"
+modules = ["impetus.domains.research", "impetus.domains.support"]
+
+[[tool.importlinter.contracts]]
 name = "nothing depends on the evaluation"
 type = "forbidden"
 source_modules = [
