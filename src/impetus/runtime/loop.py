@@ -114,6 +114,14 @@ class Agent:
             InterpretationStage(store, self._processor, interpreters) if interpreters else None
         )
 
+    @property
+    def motives(self) -> MotiveRegistry:
+        return self._motives
+
+    @property
+    def capabilities(self) -> CapabilityRegistry:
+        return self._capabilities
+
     # ----------------------------------------------------------------- inputs
 
     def start(self) -> tuple[Reconciliation | None, list[Step]]:
