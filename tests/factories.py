@@ -122,7 +122,14 @@ def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
     with store.transaction() as uow:
         uow.save_objective(objective(budget=Budget(limit=Usage(gpu_hours=10), reserved=reserved)))
         for target in goals:
-            uow.save_goal(goal(target.id, dependencies=target.dependencies))
+            uow.save_goal(
+                goal(
+                    target.id,
+                    objective_id=target.objective_id,
+                    target_outcome=target.target_outcome,
+                    dependencies=target.dependencies,
+                )
+            )
         for target in goals:
             current = uow.snapshot().goal(target.id)
             for state in _PATHS[target.state]:
