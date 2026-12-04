@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from impetus.core.budget import Allowance, Usage
+from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId, JobId, attempt_id
 from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import GoalStore
@@ -12,19 +12,23 @@ from impetus.execution.executor import JobRecord, JobStatus, Report
 from tests.factories import HELD, NOW, OBJ, goal, held, seed
 
 
-def pending(store: GoalStore, *names: str) -> list[DispatchRequest]:
+def pending(store: GoalStore, *names: str, amount: Usage = HELD) -> list[DispatchRequest]:
     """Seed one goal per name, each with its first attempt requested.
+
+    Each goal holds an allowance of ``amount``.
 
     The first goal is Active; the others are Blocked, as if set aside after
     their requests were written.
     """
     states = [GoalState.ACTIVE] + [GoalState.BLOCKED] * (len(names) - 1)
     goals = [
-        goal(n, state, allowance=held(GoalId(n)), attempts=1)
+        goal(n, state, allowance=held(GoalId(n), amount), attempts=1)
         for n, state in zip(names, states, strict=True)
     ]
     # Blocked goals pass through Active on the way, so they go first.
-    seed(store, *reversed(goals), reserved=Usage(gpu_hours=HELD["gpu_hours"] * len(goals)))
+    reserved = Usage({r: v * len(goals) for r, v in amount})
+    budget = Budget(limit=reserved + Usage(gpu_hours=10), reserved=reserved)
+    seed(store, *reversed(goals), reserved=reserved, budget=budget)
     requests = []
     with store.transaction() as uow:
         for g in goals:
@@ -43,7 +47,7 @@ def pending(store: GoalStore, *names: str) -> list[DispatchRequest]:
                 attempt_id=attempt_id(g.id, 1),
                 goal_id=g.id,
                 decision_id=decision.id,
-                allowance=held(g.id),
+                allowance=held(g.id, amount),
                 requested_at=NOW,
             )
             uow.enqueue_dispatch(request)
