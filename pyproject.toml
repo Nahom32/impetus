@@ -154,6 +154,23 @@ type = "independence"
 modules = ["impetus.domains.research", "impetus.domains.support"]
 
 [[tool.importlinter.contracts]]
+name = "the plugin surface is for plugins, not for impetus itself"
+type = "forbidden"
+source_modules = [
+    "impetus.core",
+    "impetus.events",
+    "impetus.store",
+    "impetus.motives",
+    "impetus.capabilities",
+    "impetus.arbiter",
+    "impetus.commitment",
+    "impetus.execution",
+    "impetus.trace",
+    "impetus.runtime",
+]
+forbidden_modules = ["impetus.plugin"]
+
+[[tool.importlinter.contracts]]
 name = "nothing depends on the evaluation"
 type = "forbidden"
 source_modules = [

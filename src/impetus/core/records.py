@@ -452,6 +452,31 @@ class DispatchRequest:
         return self.sent_at is None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CancelRequest:
+    """A durable request to stop a running attempt.
+
+    Written in the same transaction as the transition that made the attempt
+    unwanted (its goal closed), and sent to the executor only after that
+    commits, like a dispatch request. ``sent_at`` is set once it was sent.
+    """
+
+    attempt_id: AttemptId
+    goal_id: GoalId
+    reason: str
+    requested_at: datetime
+    sent_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        _require_text("reason", self.reason)
+        _require_aware("requested_at", self.requested_at)
+        _require_aware("sent_at", self.sent_at)
+
+    @property
+    def is_pending(self) -> bool:
+        return self.sent_at is None
+
+
 # --------------------------------------------------------------------- capabilities
 
 

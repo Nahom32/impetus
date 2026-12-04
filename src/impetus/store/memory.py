@@ -12,7 +12,14 @@ from dataclasses import dataclass, field, replace
 from impetus.core.clock import SystemClock
 from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId, ObjectiveId, SnapshotId
 from impetus.core.protocols import Clock, StoreError
-from impetus.core.records import Decision, DispatchRequest, Event, Goal, Objective
+from impetus.core.records import (
+    CancelRequest,
+    Decision,
+    DispatchRequest,
+    Event,
+    Goal,
+    Objective,
+)
 from impetus.core.snapshot import Snapshot
 from impetus.store import codec
 from impetus.store.base import (
@@ -33,6 +40,7 @@ class _State:
     decisions: dict[DecisionId, Decision] = field(default_factory=dict)
     dispatches: dict[AttemptId, DispatchRequest] = field(default_factory=dict)
     snapshots: dict[SnapshotId, Snapshot] = field(default_factory=dict)
+    cancels: dict[AttemptId, CancelRequest] = field(default_factory=dict)
 
     def copy(self) -> "_State":
         return _State(
@@ -42,6 +50,7 @@ class _State:
             dict(self.decisions),
             dict(self.dispatches),
             dict(self.snapshots),
+            dict(self.cancels),
         )
 
     def snapshot(self, clock: Clock) -> Snapshot:
@@ -125,6 +134,26 @@ class MemoryUnitOfWork:
         state.dispatches[attempt_id] = sent
         return sent
 
+    def enqueue_cancel(self, request: CancelRequest) -> bool:
+        state = self._live()
+        if request.attempt_id in state.cancels:
+            return False
+        if request.goal_id not in state.goals:
+            raise StoreError(f"cancellation for unknown goal {request.goal_id}")
+        state.cancels[request.attempt_id] = replace(request, sent_at=None)
+        return True
+
+    def mark_cancel_sent(self, attempt_id: AttemptId) -> CancelRequest:
+        state = self._live()
+        request = state.cancels.get(attempt_id)
+        if request is None:
+            raise StoreError(f"no cancellation for {attempt_id}")
+        if not request.is_pending:
+            return request
+        sent = replace(request, sent_at=self._clock.now())
+        state.cancels[attempt_id] = sent
+        return sent
+
 
 class MemoryGoalStore:
     def __init__(self, *, clock: Clock | None = None) -> None:
@@ -159,6 +188,12 @@ class MemoryGoalStore:
 
     def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None:
         return self._committed().dispatches.get(attempt_id)
+
+    def pending_cancels(self) -> Sequence[CancelRequest]:
+        return [r for r in self._committed().cancels.values() if r.is_pending]
+
+    def cancel_request(self, attempt_id: AttemptId) -> CancelRequest | None:
+        return self._committed().cancels.get(attempt_id)
 
     def has_event(self, event_id: EventId) -> bool:
         return event_id in self._committed().events

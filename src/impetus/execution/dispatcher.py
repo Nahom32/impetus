@@ -22,7 +22,7 @@ from datetime import datetime
 from impetus.core.ids import AttemptId, attempt_id
 from impetus.core.protocols import GoalStore
 from impetus.core.records import Evidence, Outcome, OutcomeStatus
-from impetus.execution.executor import Executor, Report
+from impetus.execution.executor import Cancellable, Executor, Report
 
 RECONCILIATION = "reconciliation"
 """Source of the reports reconciliation makes up for lost attempts."""
@@ -43,6 +43,12 @@ class Delivery:
     """Pending requests the executor already held a job for: marked sent, not resent."""
     failures: tuple[DispatchFailure, ...] = ()
     """Requests the executor refused; they stay pending and are tried again."""
+    withdrawn: tuple[AttemptId, ...] = ()
+    """Pending requests cancelled before they were sent: never sent at all."""
+    cancelled: tuple[AttemptId, ...] = ()
+    """Running attempts the executor stopped."""
+    not_cancellable: tuple[AttemptId, ...] = ()
+    """Attempts the executor cannot stop; their jobs are left to finish."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,15 +73,26 @@ class Dispatcher:
         self._executor = executor
 
     def send_pending(self) -> Delivery:
-        """Send every pending request, oldest first, unless the executor already has it."""
+        """Send pending cancellations, then every pending dispatch request, oldest
+        first, unless the executor already has it or it was cancelled first."""
+        cancelled, not_cancellable, failures = self._send_cancels()
         sent: list[AttemptId] = []
         adopted: list[AttemptId] = []
-        failures: list[DispatchFailure] = []
+        withdrawn: list[AttemptId] = []
         pending = self._store.pending_dispatches()
         if not pending:
-            return Delivery()
+            return Delivery(
+                failures=tuple(failures),
+                cancelled=tuple(cancelled),
+                not_cancellable=tuple(not_cancellable),
+            )
         goals = self._store.snapshot().goals
         for request in pending:
+            if self._store.cancel_request(request.attempt_id) is not None:
+                with self._store.transaction() as uow:  # withdrawn: never sent
+                    uow.mark_dispatched(request.attempt_id)
+                withdrawn.append(request.attempt_id)
+                continue
             try:
                 if self._executor.job(request.attempt_id) is not None:
                     adopted.append(request.attempt_id)  # sent before a crash
@@ -89,7 +106,38 @@ class Dispatcher:
                 continue
             with self._store.transaction() as uow:
                 uow.mark_dispatched(request.attempt_id)
-        return Delivery(tuple(sent), tuple(adopted), tuple(failures))
+        return Delivery(
+            tuple(sent),
+            tuple(adopted),
+            tuple(failures),
+            tuple(withdrawn),
+            tuple(cancelled),
+            tuple(not_cancellable),
+        )
+
+    def _send_cancels(
+        self,
+    ) -> tuple[list[AttemptId], list[AttemptId], list[DispatchFailure]]:
+        cancelled: list[AttemptId] = []
+        not_cancellable: list[AttemptId] = []
+        failures: list[DispatchFailure] = []
+        for request in self._store.pending_cancels():
+            if isinstance(self._executor, Cancellable) and getattr(
+                self._executor, "cancellable", True
+            ):
+                try:
+                    if self._executor.cancel(request.attempt_id, request.reason):
+                        cancelled.append(request.attempt_id)
+                except Exception as exc:
+                    failures.append(
+                        DispatchFailure(request.attempt_id, f"cancel: {type(exc).__name__}: {exc}")
+                    )
+                    continue  # stays pending, tried again
+            elif self._executor.job(request.attempt_id) is not None:
+                not_cancellable.append(request.attempt_id)
+            with self._store.transaction() as uow:
+                uow.mark_cancel_sent(request.attempt_id)
+        return cancelled, not_cancellable, failures
 
     def reconcile(self, now: datetime) -> Reconciliation:
         """Bring the store and the executor into agreement after a restart."""

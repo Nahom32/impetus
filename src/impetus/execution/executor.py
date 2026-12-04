@@ -60,6 +60,21 @@ class JobRecord:
 
 
 @runtime_checkable
+class Cancellable(Protocol):
+    """An executor that can stop a running attempt. Optional: impetus checks for
+    it, and an executor without it simply lets unwanted jobs finish."""
+
+    def cancel(self, attempt_id: AttemptId, reason: str) -> bool:
+        """Stop the attempt's job. Returns False if there is none or it had
+        already finished (it stays finished). Cancelling twice is harmless.
+
+        A cancelled job still reports a final ``cancelled`` outcome, with what
+        it used, so its cost is settled.
+        """
+        ...
+
+
+@runtime_checkable
 class Executor(PlannerAdapter, Protocol):
     """A planner adapter that can also be asked about its jobs.
 

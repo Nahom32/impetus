@@ -20,6 +20,7 @@ EXPECTED_TABLES = {
     "events",
     "pending_dispatches",
     "snapshots",
+    "cancel_requests",
     "schema_migrations",
 }
 

@@ -52,6 +52,15 @@ class ModelHost:
         self._queued.append(brief)
         return job.job_id
 
+    def cancel(self, attempt_id: AttemptId, reason: str) -> bool:
+        """Drop a queued call before it is made; a call already made stays finished."""
+        job = self._jobs.get(attempt_id)
+        if job is None or job.status.is_finished:
+            return False
+        self._queued = [b for b in self._queued if b.attempt_id != attempt_id]
+        self._finish(job, JobStatus.CANCELLED, summary=f"cancelled: {reason}")
+        return True
+
     def lookup(self, attempt_id: AttemptId) -> HostJob | None:
         return self._jobs.get(attempt_id)
 

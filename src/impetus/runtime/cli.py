@@ -8,6 +8,9 @@ executor, takes inputs (JSON lines, see ``runtime.inputs``) and, with
 
 ``impetus reconcile`` only does the startup reconciliation and reports it.
 
+``impetus serve`` runs the agent as a server that takes inputs and job updates
+over HTTP (see ``runtime.server``).
+
 ``impetus eval`` compares impetus with a persistent task queue on simulated
 scenarios and writes a Markdown report (``--output docs/evaluation.md``).
 
@@ -20,6 +23,7 @@ scenarios and writes a Markdown report (``--output docs/evaluation.md``).
 
 import argparse
 import sys
+import threading
 from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
@@ -52,6 +56,27 @@ def _parser() -> argparse.ArgumentParser:
         type=float,
         default=24 * 60,
         help="give up waiting for idle after this long (default: a day)",
+    )
+
+    serve = commands.add_parser(
+        "serve", help="run the agent as a server taking inputs and job updates over HTTP"
+    )
+    serve.add_argument("--config", type=Path, required=True)
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument(
+        "--poll-seconds",
+        type=float,
+        default=5.0,
+        help="how often to collect executor reports and fire timers",
+    )
+    serve.add_argument(
+        "--token-env",
+        default="IMPETUS_TOKEN",
+        help="environment variable holding the shared token clients must send",
+    )
+    serve.add_argument(
+        "--no-auth", action="store_true", help="accept requests without a token (local use only)"
     )
 
     reconcile = commands.add_parser("reconcile", help="reconcile with the executor and report")
@@ -165,6 +190,42 @@ def _reconciled(r: Reconciliation) -> str:
     return "reconciled: " + ", ".join(f"{n} {label}" for label, n in counts.items())
 
 
+def _serve(args: argparse.Namespace) -> int:
+    import os
+    import signal
+
+    from impetus.runtime.server import Server
+
+    token = None if args.no_auth else os.environ.get(args.token_env)
+    if token is None and not args.no_auth:
+        print(
+            f"impetus: set {args.token_env} to a shared token, or pass --no-auth", file=sys.stderr
+        )
+        return 2
+    try:
+        config = load(args.config)
+    except ConfigError as exc:
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 2
+    server = Server(
+        lambda: build(config),
+        token=token,
+        host=args.host,
+        port=args.port,
+        poll=timedelta(seconds=args.poll_seconds),
+    )
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+    summary = server.start()
+    host, port = server.address
+    print(f"impetus serving on http://{host}:{port} (reconciled: {summary['reconciled']})")
+    stop.wait()
+    print("impetus: shutting down")
+    server.stop()
+    return 0
+
+
 def _eval(args: argparse.Namespace) -> int:
     from impetus.eval.report import evaluate, render  # only when evaluating
 
@@ -190,6 +251,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _trace(args)
         case "eval":
             return _eval(args)
+        case "serve":
+            return _serve(args)
     parser.print_help()
     return 0
 

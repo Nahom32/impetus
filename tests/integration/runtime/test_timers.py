@@ -3,7 +3,7 @@ from datetime import timedelta
 from impetus.core.clock import ManualClock
 from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.protocols import GoalStore
-from impetus.core.records import ConclusionKind, DecisionAction, EventKind
+from impetus.core.records import ConclusionKind, DecisionAction, EventKind, OutcomeStatus
 from impetus.events.sources.user import UserRequest
 from impetus.execution.simulated import JobSpec, SimulatedExecutor
 from tests.factories import NOW, OBJ
@@ -17,7 +17,8 @@ def test_deadline_timers_prompt_reconsideration_and_expiry(
     store: GoalStore, clock: ManualClock
 ) -> None:
     seed_objective(store, deadline=DEADLINE)
-    a = agent(store, clock, SimulatedExecutor(clock, SLOW))
+    executor = SimulatedExecutor(clock, SLOW)
+    a = agent(store, clock, executor)
     [step] = a.handle(UserRequest(principal="user", text="validate runs", objective_id=OBJ))
     assert step.decision is not None
     goal_id = step.decision.goal_id
@@ -35,8 +36,13 @@ def test_deadline_timers_prompt_reconsideration_and_expiry(
     assert a.tick() == []  # fired once
 
     clock.advance(timedelta(minutes=30))
-    [expiry] = a.tick()
+    expiry, stopped = a.tick()
     assert expiry.reason == "deadline timer"
+    assert expiry.delivery is not None
+    assert expiry.delivery.cancelled == (f"{goal_id}/attempt-1",)  # the job is no longer wanted
+    assert stopped.event.outcome is not None
+    assert stopped.event.outcome.status is OutcomeStatus.CANCELLED
+    assert executor.cancelled == [f"{goal_id}/attempt-1"]
     snap = store.snapshot()
     assert snap.goal(goal_id).closure_reason is ClosureReason.EXPIRED
     conclusion = snap.objective(OBJ).conclusion

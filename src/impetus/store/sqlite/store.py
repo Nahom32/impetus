@@ -25,6 +25,7 @@ from impetus.core.ids import (
 from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.protocols import Clock, ConflictError, StoreError
 from impetus.core.records import (
+    CancelRequest,
     Checkpoint,
     Decision,
     DecisionAction,
@@ -147,6 +148,23 @@ def _load_dispatch(conn: sqlite3.Connection, attempt_id: AttemptId) -> DispatchR
         "SELECT * FROM pending_dispatches WHERE attempt_id = ?", (attempt_id,)
     ).fetchone()
     return None if row is None else _decode_dispatch(row)
+
+
+def _decode_cancel(row: sqlite3.Row) -> CancelRequest:
+    return CancelRequest(
+        attempt_id=AttemptId(row["attempt_id"]),
+        goal_id=GoalId(row["goal_id"]),
+        reason=row["reason"],
+        requested_at=codec.decode_time(row["requested_at"]),
+        sent_at=codec.decode_optional_time(row["sent_at"]),
+    )
+
+
+def _load_cancel(conn: sqlite3.Connection, attempt_id: AttemptId) -> CancelRequest | None:
+    row = conn.execute(
+        "SELECT * FROM cancel_requests WHERE attempt_id = ?", (attempt_id,)
+    ).fetchone()
+    return None if row is None else _decode_cancel(row)
 
 
 def _decode_decision(row: sqlite3.Row) -> Decision:
@@ -381,6 +399,38 @@ class SQLiteUnitOfWork:
         assert sent is not None
         return sent
 
+    def enqueue_cancel(self, request: CancelRequest) -> bool:
+        conn = self._live()
+        if _load_cancel(conn, request.attempt_id) is not None:
+            return False
+        with _constraints():
+            conn.execute(
+                "INSERT INTO cancel_requests (attempt_id, goal_id, reason, requested_at, sent_at)"
+                " VALUES (?, ?, ?, ?, NULL)",
+                (
+                    request.attempt_id,
+                    request.goal_id,
+                    request.reason,
+                    codec.encode_time(request.requested_at),
+                ),
+            )
+        return True
+
+    def mark_cancel_sent(self, attempt_id: AttemptId) -> CancelRequest:
+        conn = self._live()
+        request = _load_cancel(conn, attempt_id)
+        if request is None:
+            raise StoreError(f"no cancellation for {attempt_id}")
+        if not request.is_pending:
+            return request
+        conn.execute(
+            "UPDATE cancel_requests SET sent_at = ? WHERE attempt_id = ?",
+            (codec.encode_time(self._clock.now()), attempt_id),
+        )
+        sent = _load_cancel(conn, attempt_id)
+        assert sent is not None
+        return sent
+
 
 # ------------------------------------------------------------------------ store
 
@@ -451,6 +501,15 @@ class SQLiteGoalStore:
     def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None:
         with self._read() as conn:
             return _load_dispatch(conn, attempt_id)
+
+    def pending_cancels(self) -> Sequence[CancelRequest]:
+        with self._read() as conn:
+            rows = conn.execute("SELECT * FROM cancel_requests WHERE sent_at IS NULL ORDER BY seq")
+            return [_decode_cancel(row) for row in rows]
+
+    def cancel_request(self, attempt_id: AttemptId) -> CancelRequest | None:
+        with self._read() as conn:
+            return _load_cancel(conn, attempt_id)
 
     def has_event(self, event_id: EventId) -> bool:
         with self._read() as conn:
