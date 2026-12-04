@@ -6,8 +6,10 @@ read-only ``Capability`` views, while the registry keeps the full skills.
 
 from collections.abc import Iterable, Iterator, Sequence
 
+from impetus.capabilities.feasibility import Grants, assess
 from impetus.capabilities.skill import Skill
-from impetus.core.records import Capability
+from impetus.core.records import Capability, Feasibility, Goal, Proposal
+from impetus.core.snapshot import Snapshot
 
 
 class DuplicateSkillError(ValueError):
@@ -19,8 +21,11 @@ class UnknownSkillError(LookupError):
 
 
 class SkillRegistry:
-    def __init__(self, skills: Iterable[Skill] = ()) -> None:
+    """Skills by name, and the permissions the agent holds to use them."""
+
+    def __init__(self, skills: Iterable[Skill] = (), *, grants: Grants = frozenset()) -> None:
         self._skills: dict[str, Skill] = {}
+        self._grants = grants
         self.register_all(skills)
 
     # ---------------------------------------------------------- registration
@@ -67,6 +72,11 @@ class SkillRegistry:
     def available(self) -> Sequence[Capability]:
         """Every registered capability, by name."""
         return [skill.capability for skill in self]
+
+    def assess(self, candidate: Proposal | Goal, snapshot: Snapshot) -> Feasibility:
+        return assess(
+            self._skills.get(candidate.required_capability), candidate, snapshot, self._grants
+        )
 
     def __contains__(self, name: object) -> bool:
         return name in self._skills

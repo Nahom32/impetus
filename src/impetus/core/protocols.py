@@ -19,6 +19,7 @@ from impetus.core.records import (
     DispatchRequest,
     Event,
     EventKind,
+    Feasibility,
     Goal,
     Objective,
     Proposal,
@@ -59,6 +60,14 @@ class CapabilityRegistry(Protocol):
     def get(self, name: str) -> Capability | None: ...
 
     def available(self) -> Sequence[Capability]: ...
+
+    def assess(self, candidate: Proposal | Goal, snapshot: Snapshot) -> Feasibility:
+        """Can ``candidate`` use its required capability now, and at what cost?
+
+        Checks the objective's permitted capabilities, the agent's permissions,
+        and the capability's preconditions against ``snapshot``.
+        """
+        ...
 
 
 @runtime_checkable

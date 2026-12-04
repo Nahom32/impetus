@@ -27,7 +27,10 @@ from impetus.core.records import (
     DispatchRequest,
     Event,
     EventKind,
+    Feasibility,
+    FeasibilityProblem,
     Goal,
+    Infeasibility,
     Outcome,
     OutcomeStatus,
     Provenance,
@@ -262,3 +265,33 @@ class TestDispatchRequest:
         other = Allowance(goal_id=GoalId("goal_b"), amount=Usage())
         with pytest.raises(ValueError, match="different goal"):
             self.request(allowance=other)
+
+
+# ------------------------------------------------------------------ feasibility
+
+
+def test_feasibility_without_problems_is_feasible() -> None:
+    ok = Feasibility(capability="validate", estimated_cost=Usage(gpu_hours=1))
+    assert ok.feasible
+    assert not ok.has(Infeasibility.PERMISSION_DENIED)
+
+
+def test_feasibility_lists_problems() -> None:
+    denied = FeasibilityProblem(kind=Infeasibility.PERMISSION_DENIED, detail="needs gpu")
+    result = Feasibility(capability="validate", estimated_cost=Usage(), problems=(denied,))
+    assert not result.feasible
+    assert result.has(Infeasibility.PERMISSION_DENIED)
+
+
+def test_cost_known_exactly_when_capability_exists() -> None:
+    unknown = FeasibilityProblem(kind=Infeasibility.UNKNOWN_CAPABILITY, detail="no such skill")
+    with pytest.raises(ValueError, match="estimated cost"):
+        Feasibility(capability="x", estimated_cost=None)
+    with pytest.raises(ValueError, match="estimated cost"):
+        Feasibility(capability="x", estimated_cost=Usage(), problems=(unknown,))
+    assert not Feasibility(capability="x", estimated_cost=None, problems=(unknown,)).feasible
+
+
+def test_feasibility_problem_needs_detail() -> None:
+    with pytest.raises(ValueError, match="detail"):
+        FeasibilityProblem(kind=Infeasibility.NOT_PERMITTED, detail="")
