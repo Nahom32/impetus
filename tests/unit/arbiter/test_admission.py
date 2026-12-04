@@ -1,13 +1,13 @@
 from datetime import timedelta
 from typing import Any
 
-from impetus.arbiter.admission import admit
+from impetus.arbiter.admission import admit, outstanding_reserve
 from impetus.arbiter.candidates import Candidate, gather
 from impetus.capabilities.skill import Precondition
 from impetus.core.budget import Allowance, Budget, Usage
-from impetus.core.ids import GoalId, ObjectiveId
+from impetus.core.ids import GoalId, JobId, ObjectiveId
 from impetus.core.lifecycle import GoalState
-from impetus.core.records import Objective
+from impetus.core.records import Goal, Objective
 from tests.factories import NOW, evidence, goal, objective, proposal, snapshot
 from tests.unit.arbiter.helpers import registry, skill
 
@@ -148,3 +148,57 @@ def test_every_reason_is_reported() -> None:
     big = proposal(estimated_cost=Usage(gpu_hours=9), evidence=(evidence(),))
     verdict = admit(Candidate(late, proposal=big), snapshot(objectives=(late,)), registry(), NOW)
     assert len(verdict.reasons) == 3
+
+
+# ------------------------------------------------- reserve for outstanding jobs
+
+JOB_COST = Usage(gpu_hours=2)
+
+
+def running(goal_id: str, state: GoalState, held: Usage | None) -> Goal:
+    """A goal in ``state`` with one outstanding job, holding ``held`` (if any)."""
+    gid = GoalId(goal_id)
+    return goal(
+        goal_id,
+        state,
+        estimated_cost=JOB_COST,
+        outstanding_jobs=frozenset({JobId(f"job_{goal_id}")}),
+        allowance=None if held is None else Allowance(goal_id=gid, amount=held),
+    )
+
+
+def test_uncovered_outstanding_job_is_reserved_first() -> None:
+    finishing = running("old", GoalState.CLOSED, held=None)
+    snap = snapshot(finishing, objectives=(obj(),))
+    assert outstanding_reserve(obj(), snap) == JOB_COST
+    verdict = admit(
+        Candidate(obj(), proposal=proposal(estimated_cost=Usage(gpu_hours=2))),
+        snap,
+        registry(),
+        NOW,
+    )
+    assert verdict.reasons == (
+        "over budget: 2 gpu_hours needed, 1 left after keeping 2 for outstanding jobs",
+    )
+
+
+def test_covered_outstanding_job_needs_no_extra_reserve() -> None:
+    covered = running("b", GoalState.BLOCKED, held=JOB_COST)
+    snap = snapshot(covered, objectives=(obj(),))
+    assert outstanding_reserve(obj(), snap) == Usage()
+    assert admit(
+        Candidate(obj(), proposal=proposal(estimated_cost=Usage(gpu_hours=3))),
+        snap,
+        registry(),
+        NOW,
+    ).admitted
+
+
+def test_partly_covered_job_reserves_the_difference() -> None:
+    partly = running("b", GoalState.BLOCKED, held=Usage(gpu_hours=0.5))
+    assert outstanding_reserve(obj(), snapshot(partly, objectives=(obj(),))) == Usage(gpu_hours=1.5)
+
+
+def test_goals_without_outstanding_jobs_reserve_nothing() -> None:
+    idle = goal("idle", GoalState.READY, estimated_cost=JOB_COST)
+    assert outstanding_reserve(obj(), snapshot(idle, objectives=(obj(),))) == Usage()

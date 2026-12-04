@@ -53,16 +53,35 @@ def admit(
             if snapshot.goal(d).state is not GoalState.SATISFIED
         )
         reasons.append(f"waiting on prerequisites: {', '.join(pending)}")
-    if shortfall := _unaffordable(objective, cost.saturating_sub(candidate.held)):
+    kept = outstanding_reserve(objective, snapshot)
+    if shortfall := _unaffordable(objective, cost.saturating_sub(candidate.held), kept):
         reasons.append(shortfall)
     return Verdict(candidate, cost, tuple(reasons))
 
 
-def _unaffordable(objective: Objective, needed: Usage) -> str | None:
+def outstanding_reserve(objective: Objective, snapshot: Snapshot) -> Usage:
+    """Capacity to keep for jobs still running under ``objective``.
+
+    A running job's goal normally holds an allowance that already covers it.
+    Whatever its estimated cost exceeds that allowance (or all of it, if the
+    goal holds none, e.g. a closed goal whose job is still finishing) is kept
+    back before any new work is admitted, so a late bill can't overrun the
+    budget.
+    """
+    reserve = Usage()
+    for goal in snapshot.goals_for(objective.id):
+        if goal.outstanding_jobs:
+            held = Usage() if goal.allowance is None else goal.allowance.amount
+            reserve = reserve + goal.estimated_cost.saturating_sub(held)
+    return reserve
+
+
+def _unaffordable(objective: Objective, needed: Usage, kept: Usage) -> str | None:
     budget = objective.budget
-    headroom = budget.remaining
+    headroom = budget.remaining.saturating_sub(kept)
     short = [
         f"{needed[r]:g} {r} needed, {headroom[r]:g} left"
+        + (f" after keeping {kept[r]:g} for outstanding jobs" if kept[r] > EPSILON else "")
         for r in sorted(budget.limit.resources)
         if needed[r] > headroom[r] + EPSILON
     ]
