@@ -6,9 +6,9 @@ read-only ``Capability`` views, while the registry keeps the full skills.
 
 from collections.abc import Iterable, Iterator, Sequence
 
-from impetus.capabilities.feasibility import Grants, assess
+from impetus.capabilities.feasibility import Grants, assess, granted
 from impetus.capabilities.skill import Skill
-from impetus.core.records import Capability, Feasibility, Goal, Proposal
+from impetus.core.records import Capability, Feasibility, Goal, Objective, Proposal
 from impetus.core.snapshot import Snapshot
 
 
@@ -72,6 +72,14 @@ class SkillRegistry:
     def available(self) -> Sequence[Capability]:
         """Every registered capability, by name."""
         return [skill.capability for skill in self]
+
+    def usable_for(self, objective: Objective) -> list[Skill]:
+        """Skills the objective allows and the agent holds every permission for.
+
+        Preconditions are not checked: they depend on the candidate.
+        """
+        held = granted(self._grants, objective)
+        return [s for s in self if objective.permits(s.name) and s.permissions <= held]
 
     def assess(self, candidate: Proposal | Goal, snapshot: Snapshot) -> Feasibility:
         return assess(

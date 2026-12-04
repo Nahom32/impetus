@@ -5,6 +5,7 @@ from impetus.capabilities.skill import Skill
 from impetus.core.budget import Usage
 from impetus.core.protocols import CapabilityRegistry
 from impetus.core.records import CapabilityKind
+from tests.factories import objective
 
 
 def skill(name: str, cost: float = 1) -> Skill:
@@ -83,3 +84,17 @@ def test_views_cannot_change_the_registry() -> None:
     assert isinstance(listed, list)
     listed.clear()
     assert len(registry.available()) == 1
+
+
+def test_usable_for_objective() -> None:
+    gated = Skill(
+        name="launch",
+        kind=CapabilityKind.FUNCTION,
+        description="launch a run",
+        estimated_cost=Usage(gpu_hours=4),
+        permissions=frozenset({"cluster"}),
+    )
+    registry = SkillRegistry([skill("validate"), gated], grants=frozenset({"cluster"}))
+    assert [s.name for s in registry.usable_for(objective())] == ["launch", "validate"]
+    scoped = objective(permitted_capabilities=frozenset({"validate"}))
+    assert [s.name for s in registry.usable_for(scoped)] == ["validate"]
