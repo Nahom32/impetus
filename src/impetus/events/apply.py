@@ -10,6 +10,10 @@ Executors report cumulative usage per attempt; it is settled once, when the
 attempt's final outcome arrives. Until then the reservation covers it. On
 settlement the used part of the allowance becomes spend, the rest stays
 reserved for the goal, and any overrun is recorded as spend as reported.
+
+A goal that is already Satisfied or Closed keeps its reservation while its jobs
+run. A late final outcome for it is settled the same way, without reopening the
+goal, and once no jobs remain its unused allowance goes back to the budget.
 """
 
 from dataclasses import dataclass, field, replace
@@ -109,14 +113,19 @@ def _apply_outcome(uow: UnitOfWork, changes: _Changes, event: Event, outcome: Ou
             f" this {outcome.status} report was recorded only"
         )
         return
-    if goal.state in TERMINAL_STATES:
-        changes.notes.append(f"goal {goal.id} is {goal.state}; outcome was recorded only")
+    finished = goal.state in TERMINAL_STATES
+    if finished and not outcome.is_final:
+        changes.notes.append(f"progress for {goal.state} goal {goal.id} was recorded only")
         return
 
     _attach(changes, goal.id, outcome.evidence + _report_evidence(event, outcome))
     goal = changes.goal(goal.id)
     assert goal is not None
-    if outcome.is_final:
+    if finished:
+        # A late callback: settle what the job cost, but never reopen the goal.
+        goal = _release_if_idle(changes, _settle(changes, goal, outcome))
+        changes.notes.append(f"settled a late outcome for {goal.state} goal {goal.id}")
+    elif outcome.is_final:
         goal = _settle(changes, goal, outcome)
     elif outcome.job_id is not None and outcome.job_id not in goal.outstanding_jobs:
         owner = changes.snapshot.goal_for_job(outcome.job_id)
@@ -154,6 +163,17 @@ def _settle(changes: _Changes, goal: Goal, outcome: Outcome) -> Goal:
     jobs = goal.outstanding_jobs - {outcome.job_id} if outcome.job_id else goal.outstanding_jobs
     allowance = None if goal.allowance is None else Allowance(goal_id=goal.id, amount=left)
     return replace(goal, allowance=allowance, outstanding_jobs=jobs)
+
+
+def _release_if_idle(changes: _Changes, goal: Goal) -> Goal:
+    """Return a finished goal's unused allowance once none of its jobs are running."""
+    if goal.outstanding_jobs or goal.allowance is None:
+        return goal
+    objective = changes.objective(goal.objective_id)
+    changes.objectives[objective.id] = replace(
+        objective, budget=objective.budget.release(goal.allowance.amount)
+    )
+    return replace(goal, allowance=None)
 
 
 def _wake_goals(changes: _Changes, event: Event) -> None:

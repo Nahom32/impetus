@@ -8,7 +8,7 @@ import pytest
 
 from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.clock import ManualClock
-from impetus.core.ids import AttemptId, GoalId
+from impetus.core.ids import AttemptId, GoalId, JobId
 from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import GoalStore
 from impetus.core.records import (
@@ -44,6 +44,8 @@ _PATHS = {
     GoalState.ACTIVE: (GoalState.READY, GoalState.ACTIVE),
     GoalState.BLOCKED: (GoalState.READY, GoalState.ACTIVE, GoalState.BLOCKED),
     GoalState.SUSPENDED: (GoalState.READY, GoalState.ACTIVE, GoalState.SUSPENDED),
+    GoalState.SATISFIED: (GoalState.READY, GoalState.ACTIVE, GoalState.SATISFIED),
+    GoalState.CLOSED: (GoalState.READY, GoalState.ACTIVE, GoalState.CLOSED),
 }
 
 
@@ -261,3 +263,78 @@ def test_user_instruction_wakes_goals_waiting_for_one(
     applied = processor.ingest(UserRequest(principal="ana", text="go ahead", objective_id=OBJ))
     assert applied.result is not None
     assert applied.result.woken == (A,)
+
+
+# ----------------------------------------------------------- late callbacks
+
+FINISHED = [GoalState.SATISFIED, GoalState.CLOSED]
+
+
+def finished_with_job(state: GoalState, *jobs: JobId) -> Goal:
+    return goal("a", state, allowance=held(A), outstanding_jobs=frozenset(jobs or {JOB}))
+
+
+@pytest.mark.parametrize("state", FINISHED)
+def test_late_callback_settles_without_reopening(
+    store: GoalStore, processor: EventProcessor, state: GoalState
+) -> None:
+    seed(store, finished_with_job(state))
+    applied = processor.ingest(report())
+    assert applied.result is not None
+    assert applied.result.settled == Usage(gpu_hours=2)
+    assert applied.result.woken == ()
+    assert "late outcome" in applied.result.notes[0]
+    snap = store.snapshot()
+    stored = snap.goal(A)
+    assert stored.state is state
+    assert stored.outstanding_jobs == frozenset()
+    assert stored.allowance is None
+    budget = snap.objective(OBJ).budget
+    assert (budget.spent, budget.reserved) == (Usage(gpu_hours=2), Usage())
+
+
+@pytest.mark.parametrize("state", FINISHED)
+def test_reservation_kept_while_other_jobs_run(
+    store: GoalStore, processor: EventProcessor, state: GoalState
+) -> None:
+    other = JobId("job_2")
+    seed(store, finished_with_job(state, JOB, other))
+    processor.ingest(report())
+    stored = store.snapshot().goal(A)
+    assert stored.outstanding_jobs == {other}
+    assert stored.allowance == held(A, Usage(gpu_hours=1))
+
+    processor.ingest(report(attempt_id=AttemptId("a/attempt-2"), job_id=other))
+    snap = store.snapshot()
+    assert snap.goal(A).allowance is None
+    budget = snap.objective(OBJ).budget
+    assert (budget.spent, budget.reserved) == (Usage(gpu_hours=4), Usage())
+
+
+@pytest.mark.parametrize("state", FINISHED)
+def test_late_progress_is_recorded_only(
+    store: GoalStore, processor: EventProcessor, state: GoalState
+) -> None:
+    seed(store, finished_with_job(state))
+    before = store.snapshot()
+    applied = processor.ingest(report(OutcomeStatus.PROGRESS, evidence=(evidence("late"),)))
+    assert applied.result is not None
+    assert not applied.duplicate
+    assert "recorded only" in applied.result.notes[0]
+    after = store.snapshot()
+    assert after.goal(A) == before.goal(A)
+    assert after.objective(OBJ) == before.objective(OBJ)
+
+
+def test_late_callback_still_wakes_goals_waiting_on_its_job(
+    store: GoalStore, processor: EventProcessor
+) -> None:
+    on_this_job = goal("b", GoalState.BLOCKED, wake_conditions=(WakeOnJob(JOB),))
+    on_another = goal("c", GoalState.BLOCKED, wake_conditions=(WakeOnJob(JobId("job_9")),))
+    seed(store, finished_with_job(GoalState.CLOSED), on_this_job, on_another)
+    applied = processor.ingest(report())
+    assert applied.result is not None
+    assert applied.result.woken == (B,)
+    snap = store.snapshot()
+    assert snap.goal(A).state is GoalState.CLOSED
+    assert snap.goal(C).state is GoalState.BLOCKED
