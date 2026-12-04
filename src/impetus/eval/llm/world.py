@@ -40,7 +40,11 @@ from impetus.execution.simulated import JobSpec
 SYSTEM = (
     "You simulate the world an agent works in. Given what is true in this world and a job"
     " the agent started, say how the job turned out. Stay consistent with the facts; never"
-    " invent results the facts contradict. Reply with a single JSON object and nothing"
+    " invent results the facts contradict. A job succeeded if it was carried out and"
+    " produced its result, even when that result is negative or inconclusive (no match,"
+    " logs that do not show the cause, a check that finds a problem): report the finding in"
+    " the summary and data, not as a failure. A job failed only if it could not be carried"
+    " out. Reply with a single JSON object and nothing"
     ' else: {"succeeded": true or false, "summary": "<what the job found or did>",'
     ' "data": {<the fields asked for>}}.'
 )
