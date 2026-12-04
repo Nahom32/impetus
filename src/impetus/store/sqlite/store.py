@@ -178,8 +178,8 @@ class SQLiteUnitOfWork:
 
     def record_event(self, event: Event) -> bool:
         cursor = self._live().execute(
-            "INSERT INTO events (id, kind, occurred_at, recorded_at, objective_id, goal_id, body)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO events (id, kind, occurred_at, recorded_at, objective_id, goal_id,"
+            " attempt_id, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
             (
                 event.id,
                 event.kind.value,
@@ -187,10 +187,17 @@ class SQLiteUnitOfWork:
                 codec.encode_time(self._clock.now()),
                 event.objective_id,
                 event.goal_id,
+                None if event.outcome is None else event.outcome.attempt_id,
                 codec.dumps(codec.encode_event(event)),
             ),
         )
         return cursor.rowcount == 1
+
+    def outcomes_for(self, attempt_id: AttemptId) -> Sequence[Event]:
+        rows = self._live().execute(
+            "SELECT body FROM events WHERE attempt_id = ? ORDER BY seq", (attempt_id,)
+        )
+        return [codec.decode_event(codec.loads(row["body"])) for row in rows]
 
     def save_objective(self, objective: Objective) -> None:
         with _constraints():

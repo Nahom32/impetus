@@ -6,7 +6,7 @@ from collections.abc import Iterator
 import pytest
 
 from impetus.store.sqlite.connection import MEMORY, connect
-from impetus.store.sqlite.migrator import current_version, migrate
+from impetus.store.sqlite.migrator import current_version, load_migrations, migrate
 
 EXPECTED_TABLES = {
     "objectives",
@@ -51,7 +51,7 @@ def insert_goal(
 def test_all_tables_created(conn: sqlite3.Connection) -> None:
     rows = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
     assert {r[0] for r in rows} == EXPECTED_TABLES
-    assert current_version(conn) == 1
+    assert current_version(conn) == len(load_migrations())
 
 
 def test_goal_requires_known_objective(conn: sqlite3.Connection) -> None:
@@ -114,3 +114,23 @@ def test_json_columns_validated(conn: sqlite3.Connection) -> None:
         conn.execute(
             "INSERT INTO objectives VALUES ('o2', 1, '2026-01-01T00:00:00+00:00', NULL, 'nope')"
         )
+
+
+def test_event_attempts_backfilled() -> None:
+    conn = connect(MEMORY)
+    try:
+        migrations = load_migrations()
+        migrate(conn, migrations[:1])
+        conn.executemany(
+            "INSERT INTO events (id, kind, occurred_at, recorded_at, body)"
+            " VALUES (?, ?, '', '', ?)",
+            [
+                ("e1", "outcome", '{"outcome": {"attempt_id": "g/attempt-1"}}'),
+                ("e2", "observation", '{"outcome": null}'),
+            ],
+        )
+        migrate(conn, migrations)
+        rows = conn.execute("SELECT id, attempt_id FROM events ORDER BY seq").fetchall()
+        assert [tuple(r) for r in rows] == [("e1", "g/attempt-1"), ("e2", None)]
+    finally:
+        conn.close()
