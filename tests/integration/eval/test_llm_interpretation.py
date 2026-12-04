@@ -11,7 +11,7 @@ from impetus.eval.llm.interpretation import (
     LAYERED,
     MODEL_ONLY,
     Case,
-    Level1,
+    InterpretationSuite,
     fingerprint,
     run_case,
     score_extraction,
@@ -48,7 +48,7 @@ def by_name(name: str, variant: str) -> Case:
 
 def test_an_oracle_reads_every_case_and_agrees_with_every_twin() -> None:
     model = FakeModelClient(reply=oracle)
-    results = Level1(model_for=lambda c, s, n: model, setups=[MODEL_ONLY]).run()
+    results = InterpretationSuite(model_for=lambda c, s, n: model, setups=[MODEL_ONLY]).run()
     assert len(results) == len(CASES)
     for r in results:
         assert (r.extraction.precision, r.extraction.recall) == (1.0, 1.0), r.case

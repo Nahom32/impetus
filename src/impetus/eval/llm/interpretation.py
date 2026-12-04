@@ -24,7 +24,7 @@ from typing import Any
 
 from impetus.core.clock import ManualClock
 from impetus.core.protocols import Embedder, ModelClient
-from impetus.eval.cluster import Cluster
+from impetus.eval.cluster import Environment
 from impetus.eval.scenario import Input, Scenario
 from impetus.eval.scenarios import OBJECTIVE, THREE_AGREEING, TICKET, TICKET_RESOLVED
 from impetus.eval.simulate import Run, simulate
@@ -247,7 +247,7 @@ def run_case(
     model: ModelClient | None = None,
     embedder: Embedder | None = None,
 ) -> Run:
-    def factory(config: Config, clock: ManualClock, cluster: Cluster, path: Any) -> System:
+    def factory(config: Config, clock: ManualClock, cluster: Environment, path: Any) -> System:
         return ImpetusSystem(config, clock, cluster, path, model=model, embedder=embedder)
 
     return simulate(scenario_for(case, setup), factory)
@@ -316,7 +316,7 @@ class CaseResult:
 
 
 @dataclass
-class Level1:
+class InterpretationSuite:
     """Runs every case under each setup, with a model per sample."""
 
     model_for: Callable[[Case, Setup, int], ModelClient]
@@ -372,7 +372,7 @@ __all__ = [
     "Case",
     "CaseResult",
     "Extraction",
-    "Level1",
+    "InterpretationSuite",
     "Setup",
     "fingerprint",
     "run_case",

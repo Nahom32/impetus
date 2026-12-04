@@ -16,7 +16,7 @@ from impetus.core.clock import ManualClock
 from impetus.core.ids import AttemptId
 from impetus.core.protocols import Embedder, ModelClient
 from impetus.core.records import ConclusionKind
-from impetus.eval.cluster import Cluster
+from impetus.eval.cluster import Environment
 from impetus.events.adapter import RawInput
 from impetus.events.sources.interpretation import is_interpretation
 from impetus.runtime.build import Runtime, build
@@ -78,7 +78,7 @@ class ImpetusSystem:
         self,
         config: Config,
         clock: ManualClock,
-        cluster: Cluster,
+        cluster: Environment,
         path: Path,
         *,
         model: ModelClient | None = None,

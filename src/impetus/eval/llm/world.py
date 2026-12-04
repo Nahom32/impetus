@@ -185,7 +185,7 @@ def run_world(world: WorldScenario, system: str, model: ModelClient, sample: int
 
 
 @dataclass
-class Level2:
+class WorldSuite:
     """Every world scenario, for both systems, over ``samples`` repetitions."""
 
     model_for: Callable[[WorldScenario, int], ModelClient]

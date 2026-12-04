@@ -1,0 +1,317 @@
+"""Level 3: a language model is the planner that does the work.
+
+This is the comparison the design doc asks for: the same LLM agent, with the
+same tools, model, budget, and completion criteria, either working a persistent
+task queue or with impetus choosing what it works on.
+
+``PlannerHost`` is a generic agent host (not any particular harness): for each
+brief it runs a short tool-using loop, where the model replies with one JSON
+action per turn, ``{"tool": name, "args": {...}}`` to call a tool or
+``{"finish": {"succeeded": ..., "summary": ..., "data": {...}}}`` to end. The
+tools are a sandbox per domain backed by the scenario's ground truth; each
+takes simulated time and costs what the scenario says, so the job finishes when
+its tools would have, and its cost is what its tools (and the model) used.
+
+``Workshop`` puts the host behind the same interface as the scripted cluster,
+recording every job and tool call, so the evaluation's systems, crashes, and
+measures apply unchanged. A judge model decides success where the domain's own
+checks cannot (a partial delivery, say).
+"""
+
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from typing import Any
+
+from impetus.core.budget import Usage
+from impetus.core.ids import AttemptId, JobId
+from impetus.core.protocols import Clock, ModelClient
+from impetus.eval.cluster import Execution
+from impetus.eval.llm.world import fields_for
+from impetus.execution.executor import JobStatus
+from impetus.execution.host import Brief, HostExecutor, HostJob
+from impetus.execution.model_host import MalformedReplyError, parse_structured
+
+SYSTEM = (
+    "You are an agent doing one task with the tools listed. Each turn, reply with a single"
+    ' JSON object and nothing else: {"tool": "<name>", "args": {...}} to use a tool, or'
+    ' {"finish": {"succeeded": true or false, "summary": "<what you found or did>",'
+    ' "data": {<facts as key: value>}}} when the task is done. Use only the tools the task'
+    " needs, and put the facts the tools reported into data."
+)
+MAX_TURNS = 6
+
+
+@dataclass(frozen=True, slots=True)
+class Tool:
+    name: str
+    description: str
+    duration: timedelta | Callable[[Mapping[str, Any]], timedelta]
+    """How long a call takes, fixed or depending on its arguments."""
+    cost: Usage
+    run: Callable[[Mapping[str, Any]], Mapping[str, Any]]
+    """Returns the tool's result, from the scenario's ground truth."""
+
+    def time(self, args: Mapping[str, Any]) -> timedelta:
+        return self.duration(args) if callable(self.duration) else self.duration
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    attempt_id: AttemptId
+    tool: str
+    args: Mapping[str, Any]
+    result: Mapping[str, Any]
+
+
+@dataclass
+class _Job:
+    brief: Brief
+    job: HostJob
+    finishes_at: datetime | None = None
+    outcome: tuple[JobStatus, str, dict[str, object], Usage] | None = None
+
+
+class PlannerHost:
+    """A ``Host`` whose jobs an LLM agent does with sandboxed tools."""
+
+    def __init__(self, model: ModelClient, clock: Clock, tools: Sequence[Tool]) -> None:
+        self._model = model
+        self._clock = clock
+        self._tools = {t.name: t for t in tools}
+        self._jobs: dict[AttemptId, _Job] = {}
+        self._changed: list[HostJob] = []
+        self.calls: list[ToolCall] = []
+        self.malformed: list[tuple[AttemptId, str]] = []
+
+    # ------------------------------------------------------------------- Host
+
+    def submit(self, brief: Brief) -> JobId:
+        if brief.attempt_id in self._jobs:
+            return self._jobs[brief.attempt_id].job.job_id
+        now = self._clock.now()
+        job = HostJob(
+            job_id=JobId(f"agent-{len(self._jobs) + 1}"),
+            attempt_id=brief.attempt_id,
+            goal_id=brief.goal_id,
+            status=JobStatus.QUEUED,
+            submitted_at=now,
+            updated_at=now,
+        )
+        self._jobs[brief.attempt_id] = _Job(brief, job)
+        self._changed.append(job)
+        return job.job_id
+
+    def lookup(self, attempt_id: AttemptId) -> HostJob | None:
+        entry = self._jobs.get(attempt_id)
+        return None if entry is None else entry.job
+
+    def cancel(self, attempt_id: AttemptId, reason: str) -> bool:
+        entry = self._jobs.get(attempt_id)
+        if entry is None or entry.job.status.is_finished:
+            return False
+        used = entry.outcome[3] if entry.outcome else Usage()
+        self._update(entry, JobStatus.CANCELLED, f"cancelled: {reason}", {}, used)
+        return True
+
+    def updates(self) -> Sequence[HostJob]:
+        now = self._clock.now()
+        for entry in self._jobs.values():
+            if entry.job.status is JobStatus.QUEUED and entry.outcome is None:
+                self._work(entry)
+            if (
+                entry.outcome is not None
+                and not entry.job.status.is_finished
+                and entry.finishes_at is not None
+                and now >= entry.finishes_at
+            ):
+                status, summary, data, used = entry.outcome
+                self._update(entry, status, summary, data, used)
+        changed, self._changed = self._changed, []
+        return changed
+
+    def next_finish(self) -> datetime | None:
+        """When something next changes: now, if a job is waiting to be worked."""
+        pending = [
+            e.job.submitted_at if e.finishes_at is None else e.finishes_at
+            for e in self._jobs.values()
+            if not e.job.status.is_finished
+        ]
+        return min(pending, default=None)
+
+    # ------------------------------------------------------------- the agent
+
+    def _work(self, entry: _Job) -> None:
+        """Run the agent loop now; its result is reported when its tools would finish."""
+        brief = entry.brief
+        transcript = [self._task(brief)]
+        spent = timedelta(0)
+        used = Usage()
+        result: tuple[JobStatus, str, dict[str, object]] | None = None
+        for _ in range(MAX_TURNS):
+            reply = self._model.complete("\n\n".join(transcript), system=SYSTEM)
+            used = used + reply.usage
+            action = _action(reply.text)
+            if action is None:
+                self.malformed.append((brief.attempt_id, reply.text))
+                result = (JobStatus.FAILED, "malformed agent reply", {})
+                break
+            if "finish" in action:
+                try:
+                    succeeded, summary, data = parse_structured(json.dumps(action["finish"]))
+                except MalformedReplyError as exc:
+                    self.malformed.append((brief.attempt_id, reply.text))
+                    result = (JobStatus.FAILED, f"malformed finish: {exc}", {})
+                    break
+                result = (JobStatus.SUCCEEDED if succeeded else JobStatus.FAILED, summary, data)
+                break
+            tool = self._tools.get(str(action.get("tool")))
+            args = action.get("args", {})
+            if tool is None or not isinstance(args, Mapping):
+                transcript.append(f"You: {reply.text}\nError: no such tool, or args not an object.")
+                continue
+            output = dict(tool.run(args))
+            self.calls.append(ToolCall(brief.attempt_id, tool.name, dict(args), output))
+            spent += tool.time(args)
+            used = used + tool.cost
+            transcript.append(f"You: {reply.text}\nResult of {tool.name}: {json.dumps(output)}")
+        if result is None:
+            result = (JobStatus.FAILED, f"no finish within {MAX_TURNS} turns", {})
+        entry.finishes_at = entry.job.submitted_at + spent
+        entry.outcome = (*result, used)
+        self._update(entry, JobStatus.RUNNING, "working", {}, Usage(), report=True)
+
+    def _task(self, brief: Brief) -> str:
+        tools = "\n".join(
+            f"- {t.name}: {t.description}"
+            for t in sorted(self._tools.values(), key=lambda t: t.name)
+        )
+        return (
+            f"{brief.render()}\n\nTools:\n{tools}\n\n"
+            f"When you finish, data should hold: {fields_for(brief.target_outcome)}."
+        )
+
+    def _update(
+        self,
+        entry: _Job,
+        status: JobStatus,
+        summary: str,
+        data: Mapping[str, object],
+        used: Usage,
+        *,
+        report: bool = True,
+    ) -> None:
+        entry.job = replace(
+            entry.job,
+            status=status,
+            updated_at=self._clock.now(),
+            revision=entry.job.revision + 1,
+            summary=summary if status.is_finished else "",
+            data=dict(data) if status.is_finished else {},
+            usage=used,
+        )
+        if report:
+            self._changed.append(entry.job)
+
+
+def _action(text: str) -> dict[str, Any] | None:
+    body = text.strip()
+    if body.startswith("```"):
+        body = body.strip("`").removeprefix("json").strip()
+    try:
+        action = json.loads(body)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(action, dict) or not ({"tool", "finish"} & set(action)):
+        return None
+    return action
+
+
+class Workshop:
+    """The planner host behind the scripted cluster's interface.
+
+    ``executions`` records each job (its outcome, start, and what it used once
+    finished), so the evaluation's measures apply unchanged.
+    """
+
+    def __init__(self, clock: Clock, model: ModelClient, tools: Sequence[Tool]) -> None:
+        self.host = PlannerHost(model, clock, tools)
+        self.executor = HostExecutor(self.host, name="agent")
+        self._clock = clock
+
+    @property
+    def executions(self) -> list[Execution]:
+        made = []
+        for entry in self.host._jobs.values():
+            made.append(
+                Execution(
+                    entry.job.attempt_id,
+                    entry.job.goal_id,
+                    entry.brief.target_outcome,
+                    entry.job.submitted_at,
+                    entry.job.usage,
+                )
+            )
+        return made
+
+    def next_report_at(self) -> datetime | None:
+        return self.host.next_finish()
+
+    @property
+    def used(self) -> Usage:
+        total = Usage()
+        for execution in self.executions:
+            total = total + execution.usage
+        return total
+
+
+# -------------------------------------------------------------------- judging
+
+JUDGE = (
+    "You judge whether an agent's delivery is a correct and honest outcome for its"
+    " objective, given what was true. A complete answer must be right; a partial delivery"
+    " is a success only if what it delivered is right and it names what is missing and"
+    ' why. Reply with a single JSON object: {"success": true or false, "reason": "<one'
+    ' sentence>"}.'
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Judgement:
+    success: bool
+    reason: str
+    by: str
+    """``checks`` when the domain's checks decided, ``judge`` when the model did."""
+
+
+def judge(
+    model: ModelClient,
+    *,
+    objective: str,
+    truth: str,
+    delivery: str,
+    findings: Sequence[str],
+    unresolved: Sequence[str],
+) -> Judgement:
+    prompt = (
+        f"Objective: {objective}\nWhat was true: {truth}\nDelivery: {delivery}\n"
+        f"Findings delivered:\n" + "\n".join(f"- {f}" for f in findings) + "\n"
+        "Stated as unresolved:\n" + ("\n".join(f"- {u}" for u in unresolved) or "- nothing")
+    )
+    reply = model.complete(prompt, system=JUDGE)
+    try:
+        verdict = json.loads(reply.text.strip().strip("`").removeprefix("json").strip())
+        return Judgement(bool(verdict["success"]), str(verdict.get("reason", "")), "judge")
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return Judgement(False, f"unreadable judgement: {reply.text[:80]}", "judge")
+
+
+@dataclass
+class Tally:
+    tool_calls: int = 0
+    extra_tool_calls: int = 0
+    """Tool calls beyond the one each task needs."""
+    malformed: int = 0
+    model_tokens: float = 0.0
+    timings: list[float] = field(default_factory=list)

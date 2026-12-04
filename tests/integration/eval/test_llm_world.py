@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from impetus.eval.baseline import QueueBaseline
-from impetus.eval.llm.world import WORLDS, Level2, ModelWorld, WorldScenario, run_world
+from impetus.eval.llm.world import WORLDS, ModelWorld, WorldScenario, WorldSuite, run_world
 from impetus.eval.metrics import measure
 from impetus.eval.simulate import simulate
 from impetus.eval.systems import ImpetusSystem
@@ -90,7 +90,7 @@ def test_a_world_that_breaks_format_or_contradicts_itself_is_caught() -> None:
 
 
 def test_repeated_samples_are_summarised() -> None:
-    level = Level2(
+    level = WorldSuite(
         model_for=lambda world, sample: FakeModelClient(reply=faithful),
         worlds=[WorldScenario(WORLDS[0].scenario, WORLDS[0].facts)],
         samples=2,

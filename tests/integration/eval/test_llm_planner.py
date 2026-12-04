@@ -1,0 +1,168 @@
+"""Level 3 with a scripted planner: it calls the tool each task names and
+reports what the tool returned, so the plumbing (sandbox timing and cost,
+both systems, crashes, judging) is checked without live calls."""
+
+import json
+import re
+from collections.abc import Callable
+from datetime import timedelta
+
+from impetus.core.budget import Usage
+from impetus.core.clock import ManualClock
+from impetus.eval.llm.planner import PlannerHost
+from impetus.eval.llm.planner_runs import (
+    PLANNER_SCENARIOS,
+    PlannerScenario,
+    PlannerSuite,
+    run_planner,
+    support_tools,
+)
+from impetus.execution.host import HostExecutor
+from impetus.plugin import Allowance, Goal, GoalId, ObjectiveId, attempt_id
+from tests.factories import NOW
+from tests.fakes import FakeModelClient
+
+Action = Callable[[re.Match[str]], tuple[str, dict[str, str]]]
+
+TOOL_FOR: list[tuple[str, Action]] = [
+    (r"^run explainer (\S+)", lambda m: ("run_explainer", {"explainer": m[1]})),
+    (r"^add explainer (\S+)", lambda m: ("run_explainer", {"explainer": m[1]})),
+    (
+        r"^rerun explainer (\S+) on (\S+)",
+        lambda m: ("rerun_explainer", {"explainer": m[1], "split": m[2]}),
+    ),
+    (r"^(validate|recheck|reconcile)", lambda m: ("check_splits", {})),
+    (r"^request diagnostic logs", lambda m: ("fetch_logs", {})),
+    (r"^search known issues", lambda m: ("search_kb", {"symptoms": "crash"})),
+    (r"^diagnose", lambda m: ("analyze_logs", {})),
+    (r"^reproduce", lambda m: ("reproduce", {})),
+    (r"^send ", lambda m: ("reply", {"message": "here you go"})),
+    (r"^file a feature request: (.+)", lambda m: ("file_feature_request", {"feature": m[1]})),
+]
+
+
+def planner(prompt: str) -> str:
+    """Call the task's tool once, then finish with what it returned."""
+    goal = prompt.split("Goal: ", 1)[1].split("\n", 1)[0]
+    results = re.findall(r"Result of \S+: (\{.*\})", prompt)
+    if results:
+        data = json.loads(results[-1])
+        if goal.startswith(("validate", "recheck")):
+            data = {k: v for k, v in data.items() if k not in ("rerun", "eval_split")}
+        return json.dumps({"finish": {"succeeded": True, "summary": f"{goal}: done", "data": data}})
+    for pattern, action in TOOL_FOR:
+        match = re.match(pattern, goal)
+        if match:
+            tool, args = action(match)
+            return json.dumps({"tool": tool, "args": args})
+    return json.dumps({"finish": {"succeeded": False, "summary": "no tool for this", "data": {}}})
+
+
+def fair_judge(prompt: str) -> str:
+    stated = "- nothing" not in prompt.split("Stated as unresolved:", 1)[1]
+    return json.dumps({"success": stated, "reason": "gaps stated" if stated else "gaps hidden"})
+
+
+def by_name(name: str) -> PlannerScenario:
+    [planned] = [p for p in PLANNER_SCENARIOS if p.scenario.name == name]
+    return planned
+
+
+def test_tools_take_their_time_and_cost() -> None:
+    clock = ManualClock(NOW)
+    host = PlannerHost(
+        FakeModelClient(reply=planner), clock, support_tools(known_issue=True, conclusive=True)
+    )
+    executor = HostExecutor(host)
+    goal = Goal(
+        id=GoalId("g"),
+        objective_id=ObjectiveId("obj"),
+        target_outcome="request diagnostic logs",
+        success_check="logs arrived",
+        required_capability="request_logs",
+        estimated_cost=Usage(credits=1),
+    )
+    executor.dispatch(
+        goal, Allowance(goal_id=goal.id, amount=Usage(credits=1)), attempt_id(goal.id, 1)
+    )
+    statuses = [r.outcome.status.value for r in executor.reports()]
+    assert statuses == ["progress", "progress"]  # accepted, then worked: logs take 3 hours
+    assert host.next_finish() == NOW + timedelta(hours=3)
+    clock.advance(timedelta(hours=3))
+    [done] = executor.reports()
+    assert done.outcome.status.value == "succeeded"
+    assert dict(done.outcome.evidence[0].data) == {
+        "logs": "logs/upload.log",
+        "error": "OOM in uploader",
+    }
+    assert done.outcome.usage["credits"] == 1
+    assert [c.tool for c in host.calls] == ["fetch_logs"]
+
+
+def test_a_careful_planner_succeeds_under_impetus_and_the_queue_overspends() -> None:
+    model = FakeModelClient(reply=planner)
+    judge = FakeModelClient(reply=fair_judge)
+    worked = by_name("worked example")
+    impetus = run_planner(worked, "impetus", model, judge, 0)
+    queue = run_planner(worked, "task queue", model, judge, 0)
+    assert impetus.metrics.delivery == "partial, gaps stated"
+    assert (impetus.success.success, impetus.success.by) == (True, "judge")
+    assert impetus.metrics.over_budget == {}
+    assert impetus.extra_tool_calls == 0
+    assert queue.metrics.over_budget  # it ran the extra explainer as well
+    assert (queue.success.success, queue.success.reason) == (False, "spent past the budget")
+
+
+def test_support_with_a_planner_resolves_the_ticket() -> None:
+    run = run_planner(
+        by_name("ticket resolved"),
+        "impetus",
+        FakeModelClient(reply=planner),
+        FakeModelClient(reply=fair_judge),
+        0,
+    )
+    assert run.metrics.delivery == "delivered"
+    assert (run.success.success, run.success.by) == (True, "checks")
+    assert run.model_tokens > 0
+
+
+def test_crashes_with_a_planner_run_nothing_twice() -> None:
+    run = run_planner(
+        by_name("three runs, two crashes"),
+        "impetus",
+        FakeModelClient(reply=planner),
+        FakeModelClient(reply=fair_judge),
+        0,
+    )
+    assert run.metrics.duplicates_after_restart == 0
+    assert run.success.success
+
+
+def test_a_planner_that_rambles_or_breaks_format_is_counted() -> None:
+    def rambling(prompt: str) -> str:
+        return "I think I should run the explainer now."
+
+    run = run_planner(
+        by_name("three runs, agreeing"),
+        "impetus",
+        FakeModelClient(reply=rambling),
+        FakeModelClient(reply=fair_judge),
+        0,
+    )
+    assert run.malformed > 0
+    assert not run.success.success
+
+
+def test_the_planner_suite_summarises_both_systems() -> None:
+    level = PlannerSuite(
+        model_for=lambda planned, system, sample: FakeModelClient(reply=planner),
+        judge_for=lambda sample: FakeModelClient(reply=fair_judge),
+        scenarios=[by_name("three runs, agreeing")],
+        samples=2,
+    )
+    assert len(level.run()) == 4
+    summary = level.summary()
+    assert summary[("three runs, agreeing", "impetus")]["success"].mean == 1.0
+    assert summary[("three runs, agreeing", "task queue")]["hours to deliver"].mean > (
+        summary[("three runs, agreeing", "impetus")]["hours to deliver"].mean
+    )

@@ -26,7 +26,7 @@ from impetus.core.ids import GoalId, attempt_id
 from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.records import Event, EventKind, Evidence, Goal, Objective, OutcomeStatus
 from impetus.core.snapshot import Snapshot
-from impetus.eval.cluster import Cluster
+from impetus.eval.cluster import Environment
 from impetus.eval.systems import Activity, Delivery
 from impetus.events.adapter import EventAdapter, RawInput
 from impetus.events.sources.callback import Callback
@@ -53,7 +53,9 @@ CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 class QueueBaseline:
     name = "task queue"
 
-    def __init__(self, config: Config, clock: ManualClock, cluster: Cluster, path: Path) -> None:
+    def __init__(
+        self, config: Config, clock: ManualClock, cluster: Environment, path: Path
+    ) -> None:
         [objective_config] = config.objectives
         self._clock = clock
         self._cluster = cluster
