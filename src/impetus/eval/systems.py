@@ -5,6 +5,7 @@ and restart, and in the end reports what it delivered. ``applied`` lists each
 attempt result the system took in, and when, for measuring time to resume.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -13,9 +14,11 @@ from typing import Protocol
 from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
 from impetus.core.ids import AttemptId
+from impetus.core.protocols import Embedder, ModelClient
 from impetus.core.records import ConclusionKind
 from impetus.eval.cluster import Cluster
 from impetus.events.adapter import RawInput
+from impetus.events.sources.interpretation import is_interpretation
 from impetus.runtime.build import Runtime, build
 from impetus.runtime.config import Config
 from impetus.runtime.loop import Step
@@ -37,6 +40,10 @@ class Delivery:
 class Activity:
     applied: list[tuple[datetime, AttemptId]] = field(default_factory=list)
     decisions: int = 0
+    interpretations: list[list[dict[str, object]]] = field(default_factory=list)
+    """The findings each recorded interpretation made, as plain data."""
+    exclusions: set[str] = field(default_factory=set)
+    """Why work was left out: each excluded alternative's first reason."""
 
 
 class System(Protocol):
@@ -67,11 +74,22 @@ class ImpetusSystem:
 
     name = "impetus"
 
-    def __init__(self, config: Config, clock: ManualClock, cluster: Cluster, path: Path) -> None:
+    def __init__(
+        self,
+        config: Config,
+        clock: ManualClock,
+        cluster: Cluster,
+        path: Path,
+        *,
+        model: ModelClient | None = None,
+        embedder: Embedder | None = None,
+    ) -> None:
         self._config = config
         self._clock = clock
         self._cluster = cluster
         self._path = path
+        self._model = model
+        self._embedder = embedder
         self._store: SQLiteGoalStore | None = None
         self._runtime: Runtime | None = None
         self.activity = Activity()
@@ -84,7 +102,12 @@ class ImpetusSystem:
     def start(self) -> None:
         self._store = SQLiteGoalStore(self._path, clock=self._clock)
         self._runtime = build(
-            self._config, clock=self._clock, store=self._store, executor=self._cluster.executor
+            self._config,
+            clock=self._clock,
+            store=self._store,
+            executor=self._cluster.executor,
+            model=self._model,
+            embedder=self._embedder,
         )
         _, steps = self.runtime.agent.start()
         self._record(steps)
@@ -134,3 +157,26 @@ class ImpetusSystem:
             if outcome is not None and outcome.is_final and not step.duplicate:
                 self.activity.applied.append((self._clock.now(), outcome.attempt_id))
             self.activity.decisions += len(step.decisions)
+            if is_interpretation(step.event) and not step.duplicate:
+                data = step.event.payload.get("data", {})
+                findings = data.get("findings", ()) if isinstance(data, Mapping) else ()
+                if isinstance(findings, list | tuple):
+                    self.activity.interpretations.append([_plain(f) for f in findings])
+            for decision in step.decisions:
+                self.activity.exclusions.update(
+                    a.reason.split("; ")[0] for a in decision.alternatives if not a.eligible
+                )
+
+
+def _plain(value: object) -> dict[str, object]:
+    """A recorded finding as ordinary dicts and lists."""
+
+    def thaw(v: object) -> object:
+        if isinstance(v, Mapping):
+            return {str(k): thaw(x) for k, x in v.items()}
+        if isinstance(v, list | tuple):
+            return [thaw(x) for x in v]
+        return v
+
+    plain = thaw(value)
+    return plain if isinstance(plain, dict) else {}
