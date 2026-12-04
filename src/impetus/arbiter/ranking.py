@@ -1,0 +1,132 @@
+"""Ranking: which admitted work matters most right now.
+
+Candidates are compared tier by tier, the first difference deciding:
+
+1. the objective's user-assigned priority;
+2. time-critical threats to completion (see ``urgency``), and within a threat
+   level, less slack first;
+3. how many required deliverables the work unlocks;
+4. estimated cost, as a share of the objective's budget (cheaper first);
+5. a stable order by subject, so ties are deterministic.
+"""
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import Protocol, runtime_checkable
+
+from impetus.arbiter.admission import Verdict
+from impetus.arbiter.candidates import Candidate
+from impetus.arbiter.urgency import Threat, Urgency
+from impetus.core.budget import Budget, Usage
+
+
+class Tier(IntEnum):
+    PRIORITY = 1
+    THREAT = 2
+    UNLOCKS = 3
+    COST = 4
+    ORDER = 5
+
+
+@dataclass(frozen=True, slots=True)
+class Assessed:
+    """A candidate with everything ranking needs to know about it."""
+
+    verdict: Verdict
+    urgency: Urgency
+
+    @property
+    def candidate(self) -> Candidate:
+        return self.verdict.candidate
+
+    @property
+    def cost(self) -> Usage:
+        return self.verdict.cost
+
+
+@dataclass(frozen=True, slots=True)
+class Rank:
+    priority: int
+    threat: Threat
+    slack_minutes: float
+    """+inf without a deadline."""
+    unlocks: int
+    cost_share: float
+    subject: str
+
+    def key(self) -> tuple[object, ...]:
+        """Sorts best first."""
+        return (
+            -self.priority,
+            -self.threat,
+            self.slack_minutes,
+            -self.unlocks,
+            self.cost_share,
+            self.subject,
+        )
+
+
+def rank_of(assessed: Assessed) -> Rank:
+    candidate, urgency = assessed.candidate, assessed.urgency
+    slack = math.inf if urgency.slack is None else urgency.slack.total_seconds() / 60
+    return Rank(
+        priority=candidate.objective.priority,
+        threat=urgency.threat,
+        slack_minutes=slack,
+        unlocks=len(candidate.unlocks),
+        cost_share=cost_share(assessed.cost, candidate.objective.budget),
+        subject=str(candidate.subject),
+    )
+
+
+def cost_share(cost: Usage, budget: Budget) -> float:
+    """The largest fraction of any constrained resource's limit that ``cost`` uses."""
+    shares = [cost[r] / budget.limit[r] for r in budget.limit.resources if budget.limit[r] > 0]
+    return max(shares, default=0.0)
+
+
+def deciding_tier(better: Rank, worse: Rank) -> Tier:
+    """The first tier at which ``better`` beats ``worse``."""
+    if better.priority != worse.priority:
+        return Tier.PRIORITY
+    if (better.threat, -better.slack_minutes) != (worse.threat, -worse.slack_minutes):
+        return Tier.THREAT
+    if better.unlocks != worse.unlocks:
+        return Tier.UNLOCKS
+    if better.cost_share != worse.cost_share:
+        return Tier.COST
+    return Tier.ORDER
+
+
+def compare(better: Assessed, worse: Assessed) -> str:
+    """Why ``worse`` ranks below ``better``, in words."""
+    a, b = rank_of(better), rank_of(worse)
+    them = better.candidate.outcome
+    match deciding_tier(a, b):
+        case Tier.PRIORITY:
+            return f"objective priority {b.priority} is below {a.priority} for {them!r}"
+        case Tier.THREAT:
+            if a.threat != b.threat:
+                return f"less time-critical than {them!r}, which {better.urgency.consequence}"
+            return f"more slack before its deadline than {them!r}"
+        case Tier.UNLOCKS:
+            return f"unlocks {b.unlocks} deliverable(s) against {a.unlocks} for {them!r}"
+        case Tier.COST:
+            return f"uses {b.cost_share:.0%} of its budget against {a.cost_share:.0%} for {them!r}"
+        case Tier.ORDER:
+            return f"tied with {them!r}; ordered by name"
+
+
+@runtime_checkable
+class Ranker(Protocol):
+    """Orders admitted work best first. Swap in an LLM or knowledge-graph scorer
+    by implementing this; the rest of the arbiter is unchanged."""
+
+    def rank(self, assessed: Sequence[Assessed]) -> list[Assessed]: ...
+
+
+class RuleRanker:
+    def rank(self, assessed: Sequence[Assessed]) -> list[Assessed]:
+        return sorted(assessed, key=lambda a: rank_of(a).key())
