@@ -14,6 +14,7 @@ from importlib.metadata import EntryPoint, entry_points
 from impetus.core.protocols import Motive
 from impetus.core.records import Event, EventKind, Proposal
 from impetus.core.snapshot import Snapshot
+from impetus.motives.matching import OutcomeMatcher
 from impetus.motives.merge import merge
 
 ENTRY_POINT_GROUP = "impetus.motives"
@@ -45,8 +46,18 @@ class ProposalRound:
 
 
 class MotiveRegistry:
-    def __init__(self, motives: Iterable[Motive] = ()) -> None:
+    """Registered motives and how a round of proposals is collected.
+
+    With a ``matcher``, proposals worded differently but meaning the same are
+    aligned before merging (see ``matching.py``); without one, only proposals
+    whose outcomes normalize to the same text merge.
+    """
+
+    def __init__(
+        self, motives: Iterable[Motive] = (), *, matcher: OutcomeMatcher | None = None
+    ) -> None:
         self._motives: dict[str, Motive] = {}
+        self._matcher = matcher
         for motive in motives:
             self.register(motive)
 
@@ -99,6 +110,12 @@ class MotiveRegistry:
                     failures.append(MotiveFailure(motive.name, problem))
                 else:
                     proposals.append(proposal)
+        if self._matcher is not None:
+            try:
+                proposals = self._matcher.align(proposals, snapshot)
+            except Exception as exc:
+                reason = f"{type(exc).__name__}: {exc}; merged exact matches only"
+                failures.append(MotiveFailure(self._matcher.name, reason))
         return ProposalRound(tuple(merge(proposals)), tuple(failures))
 
     def __contains__(self, name: object) -> bool:
