@@ -550,3 +550,15 @@ class Decision:
         if sum(alt.selected for alt in self.alternatives) > 1:
             raise ValueError("at most one alternative can be selected")
         object.__setattr__(self, "budgets", MappingProxyType(dict(self.budgets)))
+
+
+# ----------------------------------------------------------------------- models
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelReply:
+    """What a language model returned, and what the call cost."""
+
+    text: str
+    model: str
+    usage: Usage = field(default_factory=Usage)

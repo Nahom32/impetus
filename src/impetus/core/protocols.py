@@ -11,7 +11,7 @@ from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from impetus.core.budget import Allowance
+from impetus.core.budget import Allowance, Usage
 from impetus.core.ids import AttemptId
 from impetus.core.records import (
     Capability,
@@ -21,6 +21,7 @@ from impetus.core.records import (
     EventKind,
     Feasibility,
     Goal,
+    ModelReply,
     Objective,
     Proposal,
 )
@@ -93,6 +94,37 @@ class PlannerAdapter(Protocol):
     """
 
     def dispatch(self, goal: Goal, allowance: Allowance, attempt_id: AttemptId) -> None: ...
+
+
+@runtime_checkable
+class ModelClient(Protocol):
+    """A language model behind a provider's API.
+
+    ``usage`` on each reply is charged to the objective the call served, in the
+    same resource units as the rest of the budget (e.g. ``model_tokens``).
+    """
+
+    @property
+    def provider(self) -> str: ...
+
+    @property
+    def model(self) -> str: ...
+
+    def complete(self, prompt: str, *, system: str = "") -> ModelReply: ...
+
+    def estimate(self, prompt: str, *, system: str = "") -> Usage:
+        """The expected cost of ``complete`` with these arguments."""
+        ...
+
+
+@runtime_checkable
+class Embedder(Protocol):
+    """Maps texts to vectors whose cosine similarity reflects meaning."""
+
+    @property
+    def model(self) -> str: ...
+
+    def embed(self, texts: Sequence[str]) -> Sequence[Sequence[float]]: ...
 
 
 class StoreError(Exception):
