@@ -9,7 +9,7 @@
   if it was requested, and otherwise proposes adding it to the comparison,
   which needs the user's approval and is therefore deferred.
 - ``CorrectiveRerun``: a check that finds a result must be redone on another
-  split proposes that rerun.
+  split proposes that rerun, and keeps proposing it until it is done.
 
 Disagreeing splits are caught by the built-in ``EvidenceCheck``.
 """
@@ -219,6 +219,14 @@ class ExplainerDiscovery:
 
 @dataclass(frozen=True, slots=True)
 class CorrectiveRerun:
+    """Proposes every rerun a finished check asked for that has not been done.
+
+    It re-proposes on each finished outcome, not only the check's own: a rerun
+    the budget cannot cover is excluded rather than adopted, so it has to be
+    raised again for the stopping rule to see it as the remaining path when
+    the objective is wound up.
+    """
+
     settings: Settings
     name: str = "corrective_rerun"
     subscriptions: frozenset[EventKind] = frozenset({EventKind.OUTCOME})
@@ -226,26 +234,28 @@ class CorrectiveRerun:
     def propose(self, event: Event, snapshot: Snapshot) -> Sequence[Proposal]:
         outcome = event.outcome
         goal = snapshot.goals.get(outcome.goal_id) if outcome else None
-        if outcome is None or goal is None or outcome.status is not OutcomeStatus.SUCCEEDED:
+        if outcome is None or goal is None or not outcome.is_final:
             return []
-        proposals = []
-        for found in outcome.evidence:
-            name, split = found.data.get("rerun"), found.data.get(self.settings.attribute)
-            if not isinstance(name, str) or not isinstance(split, str):
+        requested: dict[str, Evidence] = {}
+        for other in snapshot.goals_for(goal.objective_id):
+            if other.state is not GoalState.SATISFIED:
                 continue
-            outcome_text = rerun_outcome(name, split)
-            if _known(snapshot, goal.objective_id, outcome_text):
-                continue
-            proposals.append(
-                _proposal(
-                    self.name,
-                    goal.objective_id,
-                    outcome_text,
-                    capability="rerun_explainer",
-                    settings=self.settings,
-                    evidence=(found,),
-                    success_check=f"explainer {name} has results on {split}",
-                    benefit=f"explainer {name} becomes comparable with the others",
-                )
+            for found in other.evidence:
+                name = found.data.get("rerun")
+                split = found.data.get(self.settings.attribute)
+                if isinstance(name, str) and isinstance(split, str):
+                    requested.setdefault(rerun_outcome(name, split), found)
+        return [
+            _proposal(
+                self.name,
+                goal.objective_id,
+                outcome_text,
+                capability="rerun_explainer",
+                settings=self.settings,
+                evidence=(found,),
+                success_check=f"the result has been redone: {outcome_text}",
+                benefit="the redone result becomes comparable with the others",
             )
-        return proposals
+            for outcome_text, found in sorted(requested.items())
+            if not _known(snapshot, goal.objective_id, outcome_text)
+        ]

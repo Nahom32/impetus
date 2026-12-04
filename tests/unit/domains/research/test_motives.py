@@ -134,7 +134,10 @@ def test_a_requested_explainer_without_a_run_is_planned() -> None:
 def test_a_check_that_finds_a_bad_split_proposes_a_rerun() -> None:
     verdict = result("B", "split-1", rerun="B")
     reconcile = goal(
-        "reconcile", GoalState.SATISFIED, target_outcome="reconcile eval_split across results"
+        "reconcile",
+        GoalState.SATISFIED,
+        target_outcome="reconcile eval_split across results",
+        evidence=(verdict,),
     )
     [rerun] = CorrectiveRerun(SETTINGS).propose(finished("reconcile", verdict), state(reconcile))
     assert rerun.target_outcome == "rerun explainer B on split-1"
@@ -142,9 +145,18 @@ def test_a_check_that_finds_a_bad_split_proposes_a_rerun() -> None:
     assert rerun.estimated_cost == Usage(gpu_hours=3, minutes=60)
     assert rerun.evidence == (verdict,)
 
+
+def test_an_outstanding_rerun_is_raised_again_on_later_outcomes() -> None:
+    verdict = result("B", "split-1", rerun="B")
+    reconcile = goal("reconcile", GoalState.SATISFIED, evidence=(verdict,))
+    snap = state(reconcile, run("C", GoalState.SATISFIED, C1))
+    [again] = CorrectiveRerun(SETTINGS).propose(finished("run_C", C1), snap)
+    assert again.target_outcome == "rerun explainer B on split-1"
+
     planned = goal("rerun_B", GoalState.READY, target_outcome="rerun explainer B on split-1")
+    assert CorrectiveRerun(SETTINGS).propose(finished("run_C", C1), state(reconcile, planned)) == []
     assert (
-        CorrectiveRerun(SETTINGS).propose(finished("reconcile", verdict), state(reconcile, planned))
+        CorrectiveRerun(SETTINGS).propose(finished("run_C", status=OutcomeStatus.PROGRESS), snap)
         == []
     )
-    assert CorrectiveRerun(SETTINGS).propose(finished("reconcile", A1), state(reconcile)) == []
+    assert CorrectiveRerun(SETTINGS).propose(finished("ghost"), snap) == []
