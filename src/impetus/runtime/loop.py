@@ -19,6 +19,7 @@ deliberated on in turn.
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 
 from impetus.commitment.manager import Commitment, CommitmentManager
 from impetus.commitment.session import Transition
@@ -32,8 +33,10 @@ from impetus.events.dedup import Applied
 from impetus.execution.dispatcher import Delivery, Reconciliation
 from impetus.execution.executor import Executor
 from impetus.motives.registry import MotiveFailure, MotiveRegistry
+from impetus.runtime import schedule
 from impetus.runtime.execution import ExecutionStage
 from impetus.runtime.interpretation import InterpretationStage, InterpreterFailure
+from impetus.runtime.reconsider import reconsider as reconsider_on_relevant
 from impetus.trace import decide
 
 type Reconsider = Callable[[Event, Effects, Snapshot], str | None]
@@ -41,6 +44,7 @@ type Reconsider = Callable[[Event, Effects, Snapshot], str | None]
 
 
 def always(event: Event, effects: Effects, snapshot: Snapshot) -> str | None:
+    """Deliberate on every new event."""
     return f"{event.kind} event"
 
 
@@ -83,10 +87,12 @@ class Agent:
         commitment: CommitmentManager | None = None,
         executor: Executor | None = None,
         interpreters: Iterable[Interpreter] = (),
-        reconsider: Reconsider = always,
+        reconsider: Reconsider = reconsider_on_relevant,
         executor_channel: str = "executor",
         max_rounds: int = 3,
+        deadline_warning: timedelta = timedelta(minutes=30),
     ) -> None:
+        self._deadline_warning = deadline_warning
         if max_rounds < 1:
             raise ValueError("max_rounds must be at least 1")
         self._max_rounds = max_rounds
@@ -127,6 +133,30 @@ class Agent:
         if self._execution is None:
             return []
         return self._follow(self._execution.collect().applied)
+
+    def tick(self) -> list[Step]:
+        """Fire due timers and take executor reports round the loop.
+
+        Timers that already fired are recognised and left out of the result.
+        Firing one timer can make another moot (an expired objective's goals
+        no longer need waking), so the schedule is read again after each.
+        """
+        steps: list[Step] = []
+        fired = True
+        while fired:
+            fired = False
+            now = self.clock.now()
+            for timer in schedule.due(self.store.snapshot(), now, self._deadline_warning):
+                new = [s for s in self.handle(timer) if not s.duplicate]
+                if new:
+                    steps += new
+                    fired = True
+                    break
+        return steps + self.collect()
+
+    def next_timer(self) -> datetime | None:
+        """When the next timer is due, for a runner deciding how long to wait."""
+        return schedule.next_due(self.store.snapshot(), self.clock.now(), self._deadline_warning)
 
     def send(self) -> Delivery | None:
         """Send dispatch requests that are still pending, e.g. after a refusal."""

@@ -22,7 +22,7 @@ def test_a_request_is_carried_through_to_delivery(store: GoalStore, clock: Manua
     a = agent(store, clock, executor)
 
     [step] = a.handle(ask())
-    assert step.reason == "user_request event"
+    assert step.reason == "user instruction"
     assert step.decision is not None
     assert step.decision.action is DecisionAction.DISPATCH
     assert step.delivery is not None
