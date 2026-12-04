@@ -130,3 +130,20 @@ source_modules = [
     "impetus.runtime",
 ]
 forbidden_modules = ["impetus.domains"]
+
+[[tool.importlinter.contracts]]
+name = "nothing depends on the evaluation"
+type = "forbidden"
+source_modules = [
+    "impetus.core",
+    "impetus.events",
+    "impetus.store",
+    "impetus.motives",
+    "impetus.capabilities",
+    "impetus.arbiter",
+    "impetus.commitment",
+    "impetus.execution",
+    "impetus.trace",
+    "impetus.domains",
+]
+forbidden_modules = ["impetus.eval"]

@@ -1,0 +1,108 @@
+"""Runs one scenario against one system on simulated time.
+
+The driver delivers inputs when they are due, crashes and restarts the system
+as the scenario says, ticks it to collect results and start work, and skips
+ahead to the next thing that can happen: an input, a crash, a job report, or
+a timer. It stops when the system has finished (delivered, or idle with
+nothing left to arrive) or the scenario's horizon is reached.
+"""
+
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from impetus.core.clock import ManualClock
+from impetus.eval.cluster import Cluster, Execution
+from impetus.eval.scenario import START, Scenario
+from impetus.eval.systems import Activity, Delivery, ImpetusSystem, System
+from impetus.runtime.config import Config, parse
+
+type Factory = Callable[[Config, ManualClock, Cluster, Path], System]
+
+
+@dataclass(frozen=True, slots=True)
+class Restart:
+    crashed_at: datetime
+    back_at: datetime
+
+
+@dataclass
+class Run:
+    """Everything observed in one run; metrics are computed from it."""
+
+    scenario: Scenario
+    system: str
+    delivery: Delivery
+    executions: tuple[Execution, ...]
+    activity: Activity
+    restarts: tuple[Restart, ...]
+    limit: dict[str, float]
+    finished_at: datetime
+    wall_seconds: float
+    budget_spent: dict[str, float] = field(default_factory=dict)
+
+
+def simulate(
+    scenario: Scenario, factory: Factory = ImpetusSystem, *, max_steps: int = 10_000
+) -> Run:
+    config = parse(scenario.config)
+    clock = ManualClock(START)
+    cluster = Cluster(clock, scenario.script)
+    began = time.perf_counter()
+    with tempfile.TemporaryDirectory() as folder:
+        system = factory(config, clock, cluster, Path(folder) / "state.db")
+        system.start()
+        inputs = sorted(scenario.inputs, key=lambda i: i.at)
+        crashes = sorted(scenario.crashes, key=lambda c: c.at)
+        restarts: list[Restart] = []
+        horizon = START + scenario.horizon
+        for _ in range(max_steps):
+            now = clock.now()
+            while inputs and START + inputs[0].at <= now:
+                system.handle(inputs.pop(0).make(now))
+            if crashes and START + crashes[0].at <= now:
+                crash = crashes.pop(0)
+                system.crash()
+                clock.advance(crash.downtime)
+                restarts.append(Restart(now, clock.now()))
+                system.start()
+                continue
+            system.tick()
+            if system.idle() and not inputs and system.delivery().kind != "none":
+                break
+            upcoming = [
+                t
+                for t in (
+                    START + inputs[0].at if inputs else None,
+                    START + crashes[0].at if crashes else None,
+                    cluster.next_report_at(),
+                    system.next_wakeup(),
+                )
+                if t is not None
+            ]
+            if not upcoming:
+                break
+            soonest = min(upcoming)
+            if soonest >= horizon:
+                break
+            if soonest > now:
+                clock.advance(soonest - now)
+        delivery = system.delivery()
+        spent = system.spent()
+        system.crash()  # release the store before the folder goes
+    limit = config.objectives[0].budget
+    return Run(
+        scenario=scenario,
+        system=system.name,
+        delivery=delivery,
+        executions=tuple(cluster.executions),
+        activity=system.activity,
+        restarts=tuple(restarts),
+        limit=limit.as_dict(),
+        finished_at=clock.now(),
+        wall_seconds=time.perf_counter() - began,
+        budget_spent=spent.as_dict(),
+    )
