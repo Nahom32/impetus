@@ -100,6 +100,20 @@ class CapabilityRegistry(Protocol):
 
 
 @runtime_checkable
+class DeliveryCheck(Protocol):
+    """Whether an objective's own checks pass, so it can be delivered now.
+
+    Goal-level completion says when one piece of work is done; this says when
+    the objective as a whole is. Work the objective no longer needs (an extra
+    the user did not ask for, say) does not hold delivery back.
+    """
+
+    def ready(self, objective: Objective, snapshot: Snapshot) -> str | None:
+        """Why the objective can be delivered, or ``None`` if it cannot yet."""
+        ...
+
+
+@runtime_checkable
 class Arbiter(Protocol):
     """Chooses between starting, continuing, waiting, and delivering."""
 

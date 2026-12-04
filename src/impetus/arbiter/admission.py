@@ -13,7 +13,7 @@ from impetus.arbiter.candidates import Candidate
 from impetus.core.budget import EPSILON, Usage
 from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import CapabilityRegistry
-from impetus.core.records import Objective
+from impetus.core.records import Infeasibility, Objective
 from impetus.core.snapshot import Snapshot
 
 
@@ -24,6 +24,10 @@ class Verdict:
     """Expected cost: the larger of the motive's and the capability's estimate."""
     reasons: tuple[str, ...] = ()
     """Why it was excluded; empty if admitted."""
+    out_of_scope: bool = False
+    """Excluded because the objective or the agent can never run it here (the
+    capability is not permitted, not granted, or unknown), not because of
+    anything that may change, like budget or prerequisites."""
 
     @property
     def admitted(self) -> bool:
@@ -44,6 +48,7 @@ def admit(
         return Verdict(candidate, cost)  # already admitted when it was started
 
     reasons = [p.detail for p in feasibility.problems]
+    out_of_scope = any(p.kind in _OUT_OF_SCOPE for p in feasibility.problems)
     if objective.deadline is not None and objective.deadline <= now:
         reasons.insert(0, f"objective {objective.id} passed its deadline")
     if candidate.goal is not None and not snapshot.dependencies_satisfied(candidate.goal.id):
@@ -56,7 +61,17 @@ def admit(
     kept = outstanding_reserve(objective, snapshot)
     if shortfall := _unaffordable(objective, cost.saturating_sub(candidate.held), kept):
         reasons.append(shortfall)
-    return Verdict(candidate, cost, tuple(reasons))
+    return Verdict(candidate, cost, tuple(reasons), out_of_scope)
+
+
+_OUT_OF_SCOPE = frozenset(
+    {
+        Infeasibility.NOT_PERMITTED,
+        Infeasibility.PERMISSION_DENIED,
+        Infeasibility.UNKNOWN_CAPABILITY,
+        Infeasibility.UNKNOWN_OBJECTIVE,
+    }
+)
 
 
 def outstanding_reserve(objective: Objective, snapshot: Snapshot) -> Usage:

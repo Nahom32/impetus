@@ -104,7 +104,10 @@ def build(
         clock,
         motives=motives,
         capabilities=capabilities,
-        arbiter=RuleArbiter(urgency=UrgencyEstimator(margin=config.deadline_warning)),
+        arbiter=RuleArbiter(
+            urgency=UrgencyEstimator(margin=config.deadline_warning),
+            delivery=domain.delivery if domain else None,
+        ),
         commitment=CommitmentManager(
             completion=domain.completion if domain else None, max_attempts=config.max_attempts
         ),

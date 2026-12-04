@@ -10,6 +10,12 @@ proposal, admits those that may run, ranks them, and then:
   condition can still enable progress; DELIVER_PARTIAL when every remaining path
   exceeds the budget; DELIVER when all of the objective's goals are done.
 
+With a ``delivery`` check, an objective whose own checks pass is delivered
+before anything else is considered for it, so optional extras never hold up
+the result. Work the objective cannot run at all (a capability it does not
+permit) is never a remaining path: it is reported as excluded but does not
+stop the objective from being delivered.
+
 Choosing a proposal that has no goal yet names a fresh goal ID in the decision;
 the commitment manager adopts the proposal under that ID. The selected
 alternative's subject is the proposal's dedup key, so the manager can find it.
@@ -29,7 +35,7 @@ from impetus.arbiter.switching import Switch, SwitchingPolicy
 from impetus.arbiter.urgency import Threat, UrgencyEstimator
 from impetus.core.ids import DecisionId, GoalId, ObjectiveId, new_decision_id, new_goal_id
 from impetus.core.lifecycle import GoalState
-from impetus.core.protocols import CapabilityRegistry
+from impetus.core.protocols import CapabilityRegistry, DeliveryCheck
 from impetus.core.records import (
     Alternative,
     Decision,
@@ -60,12 +66,14 @@ class RuleArbiter:
         ranker: Ranker | None = None,
         urgency: UrgencyEstimator | None = None,
         switching: SwitchingPolicy | None = None,
+        delivery: DeliveryCheck | None = None,
         new_decision_id: Callable[[], DecisionId] = new_decision_id,
         new_goal_id: Callable[[], GoalId] = new_goal_id,
     ) -> None:
         self._ranker = ranker or RuleRanker()
         self._urgency = urgency or UrgencyEstimator()
         self._switching = switching or SwitchingPolicy()
+        self._delivery = delivery
         self._new_decision_id = new_decision_id
         self._new_goal_id = new_goal_id
 
@@ -115,6 +123,8 @@ class RuleArbiter:
         assessed: list[Assessed],
         waiting: list[Waiting],
     ) -> _Choice:
+        if (deliverable := self._deliverable(trigger, snapshot)) is not None:
+            return deliverable
         if not ranked:
             return self._stop(trigger, snapshot, assessed, waiting)
         best = ranked[0]
@@ -126,6 +136,25 @@ class RuleArbiter:
         if switch.switch:
             return _Choice(DecisionAction.DISPATCH, switch.reason, best, switch=switch)
         return _Choice(DecisionAction.CONTINUE, switch.reason, active, switch=switch)
+
+    def _deliverable(self, trigger: Event, snapshot: Snapshot) -> _Choice | None:
+        """Deliver an objective whose own checks pass, the trigger's first."""
+        if self._delivery is None:
+            return None
+        focus = _objective_of(trigger, snapshot)
+        for objective in sorted(
+            snapshot.objectives.values(), key=lambda o: (o.id != focus, -o.priority, o.id)
+        ):
+            if objective.concluded:
+                continue
+            reason = self._delivery.ready(objective, snapshot)
+            if reason:
+                return _Choice(
+                    DecisionAction.DELIVER,
+                    f"{objective.id} is ready to deliver: {reason}",
+                    objective_id=objective.id,
+                )
+        return None
 
     def _stop(
         self,
@@ -154,7 +183,11 @@ class RuleArbiter:
                     f"nothing can run now; waiting on {', '.join(names)} to make progress",
                     objective_id=objective.id,
                 )
-            excluded = [a for a in assessed if a.candidate.objective.id == objective.id]
+            excluded = [
+                a
+                for a in assessed
+                if a.candidate.objective.id == objective.id and not a.verdict.out_of_scope
+            ]
             if excluded and all(_over_budget(a) for a in excluded):
                 outcomes = ", ".join(repr(a.candidate.outcome) for a in excluded)
                 return _Choice(
@@ -203,6 +236,14 @@ class RuleArbiter:
                         urgency=urgency,
                     )
                 )
+            elif choice.action is DecisionAction.DELIVER:
+                delivered = choice.objective_id
+                reason = (
+                    f"not needed: {delivered} is delivered without it"
+                    if a.candidate.objective.id == delivered
+                    else f"deferred while {delivered} is delivered"
+                )
+                alternatives.append(Alternative(subject=subject, selected=False, reason=reason))
             else:
                 if choice.switch is not None and not choice.switch.switch and a is ranked[0]:
                     reason = choice.switch.reason
