@@ -6,11 +6,11 @@ import pytest
 from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
 from impetus.core.ids import AttemptId, GoalId, JobId
-from impetus.core.records import EventKind, OutcomeStatus
+from impetus.core.records import EventKind, OutcomeStatus, observed_evidence
 from impetus.events.adapter import EventAdapter
 from impetus.events.sources.callback import Callback
 from impetus.events.sources.cancellation import Cancellation
-from impetus.events.sources.observation import Observation, evidence_of
+from impetus.events.sources.observation import Observation
 from impetus.events.sources.timer import Timer
 from impetus.events.sources.user import UserRequest
 from tests.factories import NOW, OBJ, evidence
@@ -99,7 +99,7 @@ def test_observation_round_trips_its_evidence(adapter: EventAdapter) -> None:
     assert event.kind is EventKind.OBSERVATION
     assert (event.objective_id, event.goal_id) == (OBJ, GOAL)
     assert event.provenance.source == "split_checker"
-    ev = evidence_of(event)
+    ev = observed_evidence(event)
     assert ev.source == "split_checker"
     assert ev.claim == raw.claim
     assert ev.observed_at == EARLIER
@@ -119,10 +119,10 @@ def test_malformed_observation_fails_at_the_edge(adapter: EventAdapter) -> None:
         adapter.normalize(Observation(source="monitor", claim=" ", observed_at=NOW))
 
 
-def test_evidence_of_requires_an_observation(adapter: EventAdapter) -> None:
+def test_observed_evidence_requires_an_observation(adapter: EventAdapter) -> None:
     event = adapter.normalize(UserRequest(principal="ana", text="hi"))
     with pytest.raises(ValueError, match="not an observation"):
-        evidence_of(event)
+        observed_evidence(event)
 
 
 # -------------------------------------------------------------- callback

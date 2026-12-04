@@ -22,11 +22,18 @@ from impetus.core.budget import Allowance, Usage
 from impetus.core.ids import GoalId, ObjectiveId
 from impetus.core.lifecycle import TERMINAL_STATES
 from impetus.core.protocols import Clock, GoalStore, UnitOfWork
-from impetus.core.records import Event, EventKind, Evidence, Goal, Objective, Outcome
+from impetus.core.records import (
+    Event,
+    EventKind,
+    Evidence,
+    Goal,
+    Objective,
+    Outcome,
+    observed_evidence,
+)
 from impetus.core.snapshot import Snapshot
 from impetus.events.adapter import EventAdapter, RawInput
 from impetus.events.dedup import Applied, apply_once
-from impetus.events.sources.observation import evidence_of
 from impetus.events.wake import WAKEABLE_STATES, is_met, wake
 
 
@@ -79,7 +86,7 @@ def apply_event(uow: UnitOfWork, event: Event) -> Effects:
             assert event.outcome is not None
             _apply_outcome(uow, changes, event, event.outcome)
         case EventKind.OBSERVATION if event.goal_id is not None:
-            _attach(changes, event.goal_id, (evidence_of(event),))
+            _attach(changes, event.goal_id, (observed_evidence(event),))
         case _:
             pass
     _wake_goals(changes, event)
