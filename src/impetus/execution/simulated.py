@@ -190,6 +190,10 @@ class SimulatedExecutor:
         self._queue = [q for q in self._queue if q[2].outcome.attempt_id != attempt_id]
         heapq.heapify(self._queue)
 
+    def next_report_at(self) -> datetime | None:
+        """When the next report becomes due, so a simulation can skip ahead to it."""
+        return self._queue[0][0] if self._queue else None
+
     def running(self) -> list[GoalId]:
         """Goals with a job that has not finished yet."""
         now = self._clock.now()

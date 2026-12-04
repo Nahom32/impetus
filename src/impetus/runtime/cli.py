@@ -1,21 +1,33 @@
 """Command-line entry point.
 
+``impetus run`` builds the agent from its configuration, reconciles with the
+executor, takes inputs (JSON lines, see ``runtime.inputs``) and, with
+``--until-idle``, keeps going until no work is outstanding:
+
+    impetus run --config agent.toml --inputs requests.jsonl --until-idle
+
+``impetus reconcile`` only does the startup reconciliation and reports it.
+
 ``impetus trace`` reads a goal store and explains what the agent decided:
 
     impetus trace --db impetus.db goal GOAL_ID       a goal's history
     impetus trace --db impetus.db decision DEC_ID    one decision in full
     impetus trace --db impetus.db decisions          every decision, one line each
-
-``run`` and ``reconcile`` arrive in Phase 10.
 """
 
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 
 import impetus
 from impetus.core.ids import GoalId
+from impetus.execution.dispatcher import Reconciliation
+from impetus.runtime.build import build
+from impetus.runtime.config import ConfigError, load
+from impetus.runtime.inputs import read_inputs
+from impetus.runtime.runner import Runner, describe
 from impetus.store.sqlite.store import SQLiteGoalStore
 from impetus.trace import goal_history, render_decision, render_history
 from impetus.trace.render import headline, when
@@ -25,6 +37,22 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="impetus", description=impetus.__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {impetus.__version__}")
     commands = parser.add_subparsers(dest="command")
+
+    run = commands.add_parser("run", help="run the agent on inputs")
+    run.add_argument("--config", type=Path, required=True, help="the agent's TOML configuration")
+    run.add_argument("--inputs", type=Path, help="JSON lines of inputs ('-' for standard input)")
+    run.add_argument(
+        "--until-idle", action="store_true", help="keep going until no work is outstanding"
+    )
+    run.add_argument(
+        "--max-wait-minutes",
+        type=float,
+        default=24 * 60,
+        help="give up waiting for idle after this long (default: a day)",
+    )
+
+    reconcile = commands.add_parser("reconcile", help="reconcile with the executor and report")
+    reconcile.add_argument("--config", type=Path, required=True)
 
     trace = commands.add_parser("trace", help="explain recorded decisions")
     trace.add_argument("--db", type=Path, required=True, help="the goal store's SQLite file")
@@ -60,11 +88,82 @@ def _trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run(args: argparse.Namespace) -> int:
+    try:
+        runtime = build(load(args.config))
+    except ConfigError as exc:
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 2
+    try:
+        runner = Runner(runtime)
+        reconciliation = runner.start()
+        if reconciliation is not None:
+            print(_reconciled(reconciliation))
+        if args.inputs is not None:
+            try:
+                lines = (
+                    sys.stdin.read().splitlines()
+                    if str(args.inputs) == "-"
+                    else args.inputs.read_text().splitlines()
+                )
+                runner.feed(read_inputs(lines, now=runtime.clock.now()))
+            except (OSError, ConfigError) as exc:
+                print(f"impetus: {exc}", file=sys.stderr)
+                return 2
+        idle = True
+        if args.until_idle:
+            idle = runner.run_until_idle(timedelta(minutes=args.max_wait_minutes))
+        for step in runner.steps:
+            print(describe(step))
+        if not idle:
+            print("impetus: work was still outstanding when the wait ran out", file=sys.stderr)
+            return 1
+        return 0
+    finally:
+        runtime.close()
+
+
+def _reconcile(args: argparse.Namespace) -> int:
+    try:
+        runtime = build(load(args.config))
+    except ConfigError as exc:
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 2
+    try:
+        reconciliation, steps = runtime.agent.start()
+        if reconciliation is None:
+            print("no executor is configured; nothing to reconcile")
+            return 0
+        print(_reconciled(reconciliation))
+        for step in steps:
+            print(describe(step))
+        return 0
+    finally:
+        runtime.close()
+
+
+def _reconciled(r: Reconciliation) -> str:
+    counts = {
+        "sent": len(r.delivery.sent),
+        "already with the executor": len(r.delivery.adopted),
+        "refused": len(r.delivery.failures),
+        "results recovered": len(r.replayed),
+        "lost": len(r.lost),
+        "still running": len(r.running),
+    }
+    return "reconciled: " + ", ".join(f"{n} {label}" for label, n in counts.items())
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
-    if args.command == "trace":
-        return _trace(args)
+    match args.command:
+        case "run":
+            return _run(args)
+        case "reconcile":
+            return _reconcile(args)
+        case "trace":
+            return _trace(args)
     parser.print_help()
     return 0
 
