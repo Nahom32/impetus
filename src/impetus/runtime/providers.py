@@ -379,6 +379,37 @@ class GeminiEmbedder:
         return vectors
 
 
+class OpenAICompatibleEmbedder:
+    """An ``Embedder`` over an OpenAI-compatible ``/v1/embeddings`` endpoint,
+    such as ASI:Cloud's (``asicloud``, which defaults to BAAI/bge-base-en-v1.5)."""
+
+    def __init__(self, provider: str, options: Mapping[str, Any], client: Any = None) -> None:
+        t = Table(options, "embedder")
+        preset = PROVIDERS.get(provider)
+        default_model = "BAAI/bge-base-en-v1.5" if provider == "asicloud" else None
+        if default_model is None and "model" not in t.raw:
+            raise ConfigError(f"embedder.model is required for {provider}")
+        self.model = t.text("model", default_model or "")
+        base_url = t.text("base_url", "") or (preset.base_url if preset else None)
+        env = t.text("api_key_env", "") or (preset.api_key_env if preset else None)
+        client_options = t.table("options").raw
+        t.done()
+        if provider == "openai_compatible" and base_url is None:
+            raise ConfigError("embedder.base_url is required for openai_compatible")
+        if client is None:
+            openai = _sdk("openai", "openai")
+            made: dict[str, Any] = _api_key(env) | dict(client_options)
+            if base_url:
+                made.setdefault("base_url", base_url)
+            client = openai.OpenAI(**made)
+        self._client = client
+
+    def embed(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        response = self._client.embeddings.create(model=self.model, input=list(texts))
+        ordered = sorted(response.data, key=lambda d: getattr(d, "index", 0))
+        return [list(d.embedding) for d in ordered]
+
+
 # --------------------------------------------------------------- factories
 
 
@@ -403,6 +434,8 @@ def build_embedder(raw: Mapping[str, Any], *, client: Any = None, types: Any = N
     options = {k: v for k, v in t.raw.items() if k != "provider"}
     if provider == "gemini":
         return GeminiEmbedder(options, client, types)
+    if provider in ("openai_compatible", "asicloud"):
+        return OpenAICompatibleEmbedder(provider, options, client)
     if provider in PROVIDERS:
         raise ConfigError(f"{provider} has no embeddings API; use gemini or a factory")
     made = resolve(provider, group="impetus.embedders")(options)

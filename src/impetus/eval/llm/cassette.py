@@ -1,0 +1,170 @@
+"""Record and replay model and embedder calls.
+
+A cassette is a JSON file of replies keyed by provider, model, system prompt,
+and prompt. Each key holds a list of samples: repeated runs of a scenario use
+sample 0, 1, 2, ... so the variation between live calls is preserved, and
+replaying sample ``k`` always gives the same reply. Recording reuses a sample
+already on file instead of paying for it again.
+"""
+
+import hashlib
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from impetus.core.budget import Usage
+from impetus.core.protocols import Embedder, ModelClient
+from impetus.core.records import ModelReply
+
+FORMAT = 1
+
+
+class Mode(StrEnum):
+    REPLAY = "replay"
+    RECORD = "record"
+
+
+class CassetteMissError(LookupError):
+    """Replaying needs a reply that was never recorded; record it first."""
+
+
+def _key(*parts: str) -> str:
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:32]
+
+
+@dataclass
+class Cassette:
+    path: Path
+    entries: dict[str, list[Any]] = field(default_factory=dict)
+    changed: bool = False
+
+    @classmethod
+    def open(cls, path: Path) -> "Cassette":
+        if not path.exists():
+            return cls(path)
+        data = json.loads(path.read_text())
+        if data.get("format") != FORMAT:
+            raise ValueError(f"{path} is not a format-{FORMAT} cassette")
+        return cls(path, {k: list(v) for k, v in data["entries"].items()})
+
+    def save(self) -> None:
+        if not self.changed:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        body = {"format": FORMAT, "entries": dict(sorted(self.entries.items()))}
+        self.path.write_text(json.dumps(body, indent=1, sort_keys=True) + "\n")
+        self.changed = False
+
+    def get(self, key: str, sample: int) -> Any | None:
+        samples = self.entries.get(key, [])
+        return samples[sample] if sample < len(samples) else None
+
+    def put(self, key: str, sample: int, value: Any) -> None:
+        samples = self.entries.setdefault(key, [])
+        if sample != len(samples):
+            raise ValueError(
+                f"samples are recorded in order; expected {len(samples)}, got {sample}"
+            )
+        samples.append(value)
+        self.changed = True
+
+
+@dataclass
+class Tally:
+    """What the calls made through a recorder cost."""
+
+    calls: int = 0
+    live_calls: int = 0
+    usage: Usage = field(default_factory=Usage)
+
+
+class RecordedModel:
+    """A ``ModelClient`` that replays recorded replies, or records live ones."""
+
+    def __init__(
+        self,
+        cassette: Cassette,
+        *,
+        provider: str,
+        model: str,
+        live: ModelClient | None = None,
+        mode: Mode = Mode.REPLAY,
+        sample: int = 0,
+    ) -> None:
+        if mode is Mode.RECORD and live is None:
+            raise ValueError("recording needs a live model client")
+        self.provider = provider
+        self.model = model
+        self._cassette = cassette
+        self._live = live
+        self._mode = mode
+        self._sample = sample
+        self.tally = Tally()
+
+    def complete(self, prompt: str, *, system: str = "") -> ModelReply:
+        key = _key("model", self.provider, self.model, system, prompt)
+        stored = self._cassette.get(key, self._sample)
+        if stored is None:
+            if self._mode is Mode.REPLAY or self._live is None:
+                raise CassetteMissError(
+                    f"no recorded reply (sample {self._sample}) for {self.provider}/{self.model};"
+                    " run with --record"
+                )
+            reply = self._live.complete(prompt, system=system)
+            stored = {"text": reply.text, "model": reply.model, "usage": reply.usage.as_dict()}
+            self._cassette.put(key, self._sample, stored)
+            self.tally.live_calls += 1
+        reply = ModelReply(text=stored["text"], model=stored["model"], usage=Usage(stored["usage"]))
+        self.tally.calls += 1
+        self.tally.usage = self.tally.usage + reply.usage
+        return reply
+
+    def estimate(self, prompt: str, *, system: str = "") -> Usage:
+        if self._live is not None:
+            return self._live.estimate(prompt, system=system)
+        return Usage(model_tokens=len(system + prompt) // 4 + 2000)
+
+
+class RecordedEmbedder:
+    """An ``Embedder`` that replays recorded vectors, or records live ones."""
+
+    def __init__(
+        self,
+        cassette: Cassette,
+        *,
+        model: str,
+        live: Embedder | None = None,
+        mode: Mode = Mode.REPLAY,
+    ) -> None:
+        if mode is Mode.RECORD and live is None:
+            raise ValueError("recording needs a live embedder")
+        self.model = model
+        self._cassette = cassette
+        self._live = live
+        self._mode = mode
+        self.tally = Tally()
+
+    def embed(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        keys = [_key("embedding", self.model, t) for t in texts]
+        missing = [t for t, k in zip(texts, keys, strict=True) if self._cassette.get(k, 0) is None]
+        if missing:
+            if self._mode is Mode.REPLAY or self._live is None:
+                raise CassetteMissError(
+                    f"no recorded embedding for {len(missing)} text(s); run with --record"
+                )
+            vectors = self._live.embed(missing)
+            for text, vector in zip(missing, vectors, strict=True):
+                self._cassette.put(
+                    _key("embedding", self.model, text), 0, [float(x) for x in vector]
+                )
+            self.tally.live_calls += 1
+        self.tally.calls += 1
+        vectors_out: list[list[float]] = []
+        for k in keys:
+            stored = self._cassette.get(k, 0)
+            assert stored is not None
+            vectors_out.append([float(x) for x in stored])
+        return vectors_out
