@@ -15,7 +15,7 @@ from typing import Any
 
 from impetus.capabilities.skill import Skill
 from impetus.commitment.stopping import CompletionCheck
-from impetus.core.protocols import Motive
+from impetus.core.protocols import DeliveryCheck, Motive
 from impetus.runtime.config import ConfigError, DomainConfig
 
 ENTRY_POINT_GROUP = "impetus.domains"
@@ -28,6 +28,9 @@ class DomainPack:
     motives: tuple[Motive, ...] = ()
     completion: CompletionCheck | None = None
     """How to tell a goal is done; the default checks that its latest attempt succeeded."""
+    delivery: DeliveryCheck | None = None
+    """How to tell the objective as a whole is done; without one, it is delivered
+    once nothing is left to run and its goals are finished."""
 
 
 def resolve(spec: str, *, group: str = ENTRY_POINT_GROUP, default_attribute: str = "pack") -> Any:

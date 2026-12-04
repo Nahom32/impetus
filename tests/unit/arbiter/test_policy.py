@@ -235,14 +235,75 @@ def test_delivers_when_every_goal_is_finished() -> None:
     assert decision.objective_id == OBJ
 
 
-def test_mixed_exclusions_do_not_deliver_partially() -> None:
+def test_work_that_can_never_run_here_does_not_hold_back_partial_delivery() -> None:
     blocked_by_scope = proposal("teleport", required_capability="teleport")
     too_big = proposal("rerun", required_capability="rerun", estimated_cost=Usage(gpu_hours=50))
     decision = decide(
         snapshot(goal("a", GoalState.SATISFIED), objectives=(obj(),)), blocked_by_scope, too_big
     )
-    assert decision.action is DecisionAction.WAIT
-    assert decision.rationale == "nothing is runnable"
+    assert decision.action is DecisionAction.DELIVER_PARTIAL
+    excluded = {str(a.subject): a.reason for a in decision.alternatives if not a.eligible}
+    assert excluded[blocked_by_scope.dedup_key] == "no capability named teleport"
+
+
+def test_mixed_exclusions_that_may_change_do_not_deliver_partially() -> None:
+    prerequisite = goal("p", GoalState.READY, required_capability="search")
+    waiting = goal("w", GoalState.READY, dependencies=frozenset({GoalId("p")}))
+    too_big = proposal("rerun", required_capability="rerun", estimated_cost=Usage(gpu_hours=50))
+    snap = snapshot(goal("a", GoalState.SATISFIED), prerequisite, waiting, objectives=(obj(),))
+    decision = decide(snap, too_big)
+    assert decision.action is DecisionAction.DISPATCH  # the prerequisite can still run
+
+
+def test_work_not_permitted_does_not_block_delivery() -> None:
+    scoped = obj(permitted_capabilities=frozenset({"validate"}))
+    extra = proposal("search for more", required_capability="search")
+    decision = decide(snapshot(goal("a", GoalState.SATISFIED), objectives=(scoped,)), extra)
+    assert decision.action is DecisionAction.DELIVER
+    [alternative] = decision.alternatives
+    assert not alternative.eligible
+    assert alternative.reason == f"objective {OBJ} does not allow search"
+
+
+class Ready:
+    """A delivery check that passes once ``goal_id`` is satisfied."""
+
+    def __init__(self, goal_id: str) -> None:
+        self.goal_id = GoalId(goal_id)
+
+    def ready(self, objective: Objective, snapshot: Snapshot) -> str | None:
+        goal = snapshot.goals.get(self.goal_id)
+        if goal is not None and goal.state is GoalState.SATISFIED:
+            return f"{self.goal_id} passed its checks"
+        return None
+
+
+def test_a_delivery_check_delivers_ahead_of_optional_work() -> None:
+    arbiter = RuleArbiter(
+        new_decision_id=lambda: DecisionId("dec_1"),
+        new_goal_id=lambda: NEW_GOAL,
+        delivery=Ready("a"),
+    )
+    extra = proposal("run a fourth explainer")
+    snap = snapshot(goal("a", GoalState.SATISFIED), objectives=(obj(),))
+    decision = arbiter.decide(TRIGGER, snap, [extra], SKILLS)
+    assert decision.action is DecisionAction.DELIVER
+    assert decision.objective_id == OBJ
+    assert decision.rationale == f"{OBJ} is ready to deliver: a passed its checks"
+    [alternative] = decision.alternatives
+    assert (alternative.selected, alternative.eligible) == (False, True)
+    assert alternative.reason == f"not needed: {OBJ} is delivered without it"
+
+    not_yet = arbiter.decide(
+        TRIGGER, snapshot(goal("a", GoalState.READY), objectives=(obj(),)), [], SKILLS
+    )
+    assert not_yet.action is DecisionAction.DISPATCH
+
+    done = obj(conclusion=Conclusion(kind=ConclusionKind.DELIVERED, at=NOW, note="x"))
+    again = arbiter.decide(
+        TRIGGER, snapshot(goal("a", GoalState.SATISFIED), objectives=(done,)), [], SKILLS
+    )
+    assert again.action is DecisionAction.WAIT
 
 
 def test_nothing_at_all_waits() -> None:

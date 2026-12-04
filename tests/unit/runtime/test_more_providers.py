@@ -252,12 +252,17 @@ def chat(response: Any, **raw: Any) -> tuple[ModelClient, Completions]:
     ), completions
 
 
-def test_asicloud_defaults_but_needs_a_model() -> None:
-    settings = model_settings({"provider": "asicloud", "model": "m"})
+def test_asicloud_defaults_to_minimax_m3() -> None:
+    settings = model_settings({"provider": "asicloud"})
+    assert settings.model == "minimax/minimax-m3"
     assert settings.base_url == providers.ASI_CLOUD_BASE_URL
-    assert settings.api_key_env == "ASI_CLOUD_API_KEY"
-    with pytest.raises(ConfigError, match=r"model\.model is required for asicloud"):
-        model_settings({"provider": "asicloud"})
+    assert settings.api_key_env == "ASI_API_KEY"
+    assert model_settings({"provider": "asicloud", "model": "asi1"}).model == "asi1"
+
+
+def test_openai_compatible_needs_a_model() -> None:
+    with pytest.raises(ConfigError, match=r"model\.model is required for openai_compatible"):
+        model_settings({"provider": "openai_compatible", "base_url": "http://localhost/v1"})
 
 
 def test_chat_completions_request_and_usage() -> None:
@@ -304,7 +309,7 @@ def test_openai_client_wiring(monkeypatch: pytest.MonkeyPatch) -> None:
             made.update(options)
 
     monkeypatch.setattr(providers, "_sdk", lambda module, extra: SimpleNamespace(OpenAI=OpenAI))
-    monkeypatch.setenv("ASI_CLOUD_API_KEY", "asi-key")
+    monkeypatch.setenv("ASI_API_KEY", "asi-key")
     build_model({"provider": "asicloud", "model": "m"})
     assert made == {"api_key": "asi-key", "base_url": providers.ASI_CLOUD_BASE_URL}
 
@@ -313,8 +318,8 @@ def test_openai_client_wiring(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert made == {"base_url": "http://localhost:8000/v1"}  # the SDK reads OPENAI_API_KEY itself
 
-    monkeypatch.delenv("ASI_CLOUD_API_KEY")
-    with pytest.raises(ConfigError, match="set ASI_CLOUD_API_KEY"):
+    monkeypatch.delenv("ASI_API_KEY")
+    with pytest.raises(ConfigError, match="set ASI_API_KEY"):
         build_model({"provider": "asicloud", "model": "m"})
 
 

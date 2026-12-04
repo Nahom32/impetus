@@ -72,16 +72,27 @@ class CommitmentManager:
         """Bring goals up to date with what has happened, before the next decision.
 
         The active goal becomes Satisfied once its completion check passes, or
-        Closed as failed once its attempts are used up without passing.
-        Objectives whose deadline has passed expire.
+        Closed as failed once its attempts are used up without passing. A goal
+        woken back to Ready when its job finished becomes Satisfied if that
+        job's result passes. Objectives whose deadline has passed expire.
         """
         session = Session(uow)
         active = uow.snapshot().active_goal
         if active is not None:
             self._settle_active(session, active)
+        for goal in uow.snapshot().goals.values():
+            if goal.state is GoalState.READY and goal.attempts:
+                self._settle_woken(session, goal)
         expire_overdue(session, now)
         resume_dependents(session)
         return session.transitions
+
+    def _settle_woken(self, session: Session, goal: Goal) -> None:
+        """A goal woken by its job finishing may already be done: settle it now,
+        so it is not mistaken for work still to do."""
+        latest = latest_final(session, goal)
+        if latest is not None and self._completion.passed(goal, latest, session.uow.snapshot()):
+            session.finish(goal, GoalState.SATISFIED)
 
     def _settle_active(self, session: Session, goal: Goal) -> None:
         latest = latest_final(session, goal)

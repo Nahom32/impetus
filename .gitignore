@@ -16,3 +16,8 @@ build/
 
 # Local planning notes
 TASKLIST.md
+
+# Local secrets (API keys)
+.env
+.env.*
+!.env.example

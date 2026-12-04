@@ -15,13 +15,15 @@ gemini     Gemini, through the ``google-genai`` SDK      yes
 openai_    any OpenAI-compatible Chat Completions        no
 compatible endpoint, through the ``openai`` SDK
            (``impetus[openai]``); set ``base_url``
-asicloud   models hosted on ASI:Cloud, through its       no
-           OpenAI-compatible endpoint
-           (``impetus[openai]``, ``ASI_CLOUD_API_KEY``)
+asicloud   models hosted on ASI:Cloud (MiniMax M3 by        no
+           default), through its OpenAI-compatible endpoint
+           (``impetus[openai]``, ``ASI_API_KEY``)
 ========== ============================================ =========================
 
-The OpenAI-compatible providers have no default model: name it with ``model``,
-as the host lists it (``GET /v1/models``).
+``openai_compatible`` has no default model: name it with ``model``, as the
+host lists it (``GET /v1/models``). ``asicloud`` defaults to
+``minimax/minimax-m3``; ASI:Cloud also lists ``minimax/minimax-m3.1-flash`` and
+others, and the reply's ``model`` records which one actually served the request.
 
 Each SDK is imported only when its provider is configured. Any other provider
 is given as ``module:attribute`` naming a factory: for a model it takes the
@@ -86,10 +88,10 @@ PROVIDERS: Mapping[str, Provider] = {
     ),
     "openai_compatible": Provider(default_model=None, package="openai", efforts=frozenset()),
     "asicloud": Provider(
-        default_model=None,
+        default_model="minimax/minimax-m3",
         package="openai",
         efforts=frozenset(),
-        api_key_env="ASI_CLOUD_API_KEY",
+        api_key_env="ASI_API_KEY",
         base_url=ASI_CLOUD_BASE_URL,
     ),
 }

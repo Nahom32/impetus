@@ -177,9 +177,31 @@ def test_active_blocked_ready(store: GoalStore, clock: ManualClock) -> None:
     assert meanwhile.decision.action is DecisionAction.DISPATCH
     assert loop.state("g2") is GoalState.ACTIVE
 
-    loop.step(done("g1", job="cluster-17", usage=2.5))
-    assert loop.state("g1") is GoalState.READY
+    loop.step(done("g1", status=OutcomeStatus.FAILED, job="cluster-17", usage=2.5))
+    assert loop.state("g1") is GoalState.READY  # woken, to be tried again
     assert store.snapshot().goal(GoalId("g1")).wake_conditions == ()
+
+
+def test_a_woken_goal_whose_job_succeeded_is_satisfied(
+    store: GoalStore, clock: ManualClock
+) -> None:
+    seed(store, reserved=Usage())
+    loop = Loop(store, clock)
+    loop.step(
+        ask("run C"),
+        proposal(
+            "run explainer C",
+            required_capability="run_explainer",
+            estimated_cost=Usage(gpu_hours=3),
+        ),
+    )
+    loop.step(queued("g1", "cluster-17"))
+    loop.step(ask("validate"), proposal("validate finished runs", unlocks=frozenset({"table"})))
+    assert loop.state("g2") is GoalState.ACTIVE  # the foreground is taken
+
+    loop.step(done("g1", job="cluster-17", usage=2.5))
+    assert loop.state("g1") is GoalState.SATISFIED  # Ready -> Satisfied, never re-dispatched
+    assert loop.state("g2") is GoalState.ACTIVE
 
 
 def test_closed_by_cancellation(store: GoalStore, clock: ManualClock) -> None:

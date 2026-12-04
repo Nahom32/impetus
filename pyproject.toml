@@ -73,6 +73,7 @@ name = "core is self-contained"
 type = "forbidden"
 source_modules = ["impetus.core"]
 forbidden_modules = [
+    "impetus.domains",
     "impetus.events",
     "impetus.store",
     "impetus.motives",
@@ -112,3 +113,20 @@ source_modules = [
     "impetus.trace",
 ]
 forbidden_modules = ["impetus.runtime"]
+
+[[tool.importlinter.contracts]]
+name = "nothing depends on a domain pack"
+type = "forbidden"
+source_modules = [
+    "impetus.core",
+    "impetus.events",
+    "impetus.store",
+    "impetus.motives",
+    "impetus.capabilities",
+    "impetus.arbiter",
+    "impetus.commitment",
+    "impetus.execution",
+    "impetus.trace",
+    "impetus.runtime",
+]
+forbidden_modules = ["impetus.domains"]

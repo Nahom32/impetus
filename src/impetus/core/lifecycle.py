@@ -57,7 +57,9 @@ TERMINAL_STATES: Final = frozenset({GoalState.SATISFIED, GoalState.CLOSED})
 TRANSITIONS: Final[Mapping[GoalState, frozenset[GoalState]]] = MappingProxyType(
     {
         GoalState.CANDIDATE: frozenset({GoalState.READY, GoalState.CLOSED}),
-        GoalState.READY: frozenset({GoalState.ACTIVE, GoalState.CLOSED}),
+        # Ready -> Satisfied: a goal woken because its job finished, whose
+        # result already passes its completion check, needs no further work.
+        GoalState.READY: frozenset({GoalState.ACTIVE, GoalState.SATISFIED, GoalState.CLOSED}),
         GoalState.ACTIVE: frozenset(
             {GoalState.SUSPENDED, GoalState.BLOCKED, GoalState.SATISFIED, GoalState.CLOSED}
         ),
