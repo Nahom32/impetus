@@ -1,11 +1,13 @@
 """Builders for core records with sensible defaults, for use in tests."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.ids import GoalId, JobId, ObjectiveId
 from impetus.core.lifecycle import ClosureReason, GoalState
+from impetus.core.protocols import GoalStore
 from impetus.core.records import (
     Authority,
     AuthorityKind,
@@ -20,6 +22,8 @@ from impetus.core.records import (
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 OBJ = ObjectiveId("obj_compare")
 JOB = JobId("job_1")
+HELD = Usage(gpu_hours=3)
+"""The allowance ``seed`` gives goals that pass through Active."""
 
 
 def evidence(claim: str = "two runs finished", **overrides: Any) -> Evidence:
@@ -91,3 +95,38 @@ def goal(
         "state": state,
     }
     return Goal(**(fields | state_requirements(gid, state) | overrides))
+
+
+def held(goal_id: GoalId, amount: Usage = HELD) -> Allowance:
+    return Allowance(goal_id=goal_id, amount=amount)
+
+
+_PATHS = {
+    GoalState.CANDIDATE: (),
+    GoalState.READY: (GoalState.READY,),
+    GoalState.ACTIVE: (GoalState.READY, GoalState.ACTIVE),
+    GoalState.BLOCKED: (GoalState.READY, GoalState.ACTIVE, GoalState.BLOCKED),
+    GoalState.SUSPENDED: (GoalState.READY, GoalState.ACTIVE, GoalState.SUSPENDED),
+    GoalState.SATISFIED: (GoalState.READY, GoalState.ACTIVE, GoalState.SATISFIED),
+    GoalState.CLOSED: (GoalState.READY, GoalState.ACTIVE, GoalState.CLOSED),
+}
+
+
+def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
+    """Store the objective and ``goals`` as given, walking each up from Candidate.
+
+    The objective's budget has ``reserved`` already reserved, which should match
+    the allowances the goals hold.
+    """
+    with store.transaction() as uow:
+        uow.save_objective(objective(budget=Budget(limit=Usage(gpu_hours=10), reserved=reserved)))
+        for target in goals:
+            uow.save_goal(goal(target.id, dependencies=target.dependencies))
+        for target in goals:
+            current = uow.snapshot().goal(target.id)
+            for state in _PATHS[target.state]:
+                if state is target.state:
+                    current = replace(target, attempts=current.attempts)
+                else:
+                    current = current.transition(state, allowance=held(target.id))
+                uow.save_goal(current)

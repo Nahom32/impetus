@@ -1,12 +1,11 @@
 """Applying events to the store, against every store implementation."""
 
-from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
 import pytest
 
-from impetus.core.budget import Allowance, Budget, Usage
+from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
 from impetus.core.ids import AttemptId, GoalId, JobId
 from impetus.core.lifecycle import GoalState
@@ -26,47 +25,15 @@ from impetus.events.sources.callback import Callback
 from impetus.events.sources.observation import Observation
 from impetus.events.sources.timer import Timer
 from impetus.events.sources.user import UserRequest
-from tests.factories import JOB, NOW, OBJ, evidence, goal, objective
+from tests.factories import HELD, JOB, NOW, OBJ, evidence, goal, held, seed
 
 A, B, C = GoalId("a"), GoalId("b"), GoalId("c")
 ATTEMPT = AttemptId("a/attempt-1")
-HELD = Usage(gpu_hours=3)
 
 
 @pytest.fixture
 def processor(store: GoalStore, clock: ManualClock) -> EventProcessor:
     return EventProcessor(store, clock)
-
-
-_PATHS = {
-    GoalState.CANDIDATE: (),
-    GoalState.READY: (GoalState.READY,),
-    GoalState.ACTIVE: (GoalState.READY, GoalState.ACTIVE),
-    GoalState.BLOCKED: (GoalState.READY, GoalState.ACTIVE, GoalState.BLOCKED),
-    GoalState.SUSPENDED: (GoalState.READY, GoalState.ACTIVE, GoalState.SUSPENDED),
-    GoalState.SATISFIED: (GoalState.READY, GoalState.ACTIVE, GoalState.SATISFIED),
-    GoalState.CLOSED: (GoalState.READY, GoalState.ACTIVE, GoalState.CLOSED),
-}
-
-
-def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
-    """Store ``goals`` as given, walking each up from Candidate through legal moves."""
-    with store.transaction() as uow:
-        uow.save_objective(objective(budget=Budget(limit=Usage(gpu_hours=10), reserved=reserved)))
-        for target in goals:
-            uow.save_goal(goal(target.id, dependencies=target.dependencies))
-        for target in goals:
-            current = uow.snapshot().goal(target.id)
-            for state in _PATHS[target.state]:
-                if state is target.state:
-                    current = replace(target, attempts=current.attempts)
-                else:
-                    current = current.transition(state, allowance=held(target.id))
-                uow.save_goal(current)
-
-
-def held(goal_id: GoalId, amount: Usage = HELD) -> Allowance:
-    return Allowance(goal_id=goal_id, amount=amount)
 
 
 def report(status: OutcomeStatus = OutcomeStatus.SUCCEEDED, **overrides: Any) -> Callback:
