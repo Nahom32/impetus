@@ -120,6 +120,7 @@ class RecordedModel:
             reply = self._live.complete(prompt, system=system)
             stored = {"text": reply.text, "model": reply.model, "usage": reply.usage.as_dict()}
             self._cassette.put(key, self._sample, stored)
+            self._cassette.save()  # a paid reply is never lost to a later failure
             self.tally.live_calls += 1
         reply = ModelReply(text=stored["text"], model=stored["model"], usage=Usage(stored["usage"]))
         self.tally.calls += 1
@@ -165,6 +166,7 @@ class RecordedEmbedder:
                 self._cassette.put(
                     _key("embedding", self.model, text), 0, [float(x) for x in vector]
                 )
+            self._cassette.save()
             self.tally.live_calls += 1
         self.tally.calls += 1
         vectors_out: list[list[float]] = []
