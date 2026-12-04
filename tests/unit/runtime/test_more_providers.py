@@ -216,3 +216,124 @@ def test_missing_sdks_name_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
         build_model({"provider": "minimax"})
     with pytest.raises(ConfigError, match=r"impetus\[gemini\]"):
         build_embedder({"provider": "gemini"})
+
+
+# ------------------------------------------------- OpenAI-compatible / ASI:Cloud
+
+
+@dataclass
+class Completions:
+    response: Any
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    def create(self, **request: Any) -> Any:
+        self.calls.append(request)
+        return self.response
+
+
+def chat_response(
+    content: str | None = "both runs use split v2",
+    *,
+    finish: str = "stop",
+    usage: dict[str, int] | None = None,
+) -> Any:
+    return SimpleNamespace(
+        choices=[SimpleNamespace(finish_reason=finish, message=SimpleNamespace(content=content))],
+        usage=SimpleNamespace(**(usage or {"prompt_tokens": 90, "completion_tokens": 40})),
+        model="minimax/hosted-model",
+    )
+
+
+def chat(response: Any, **raw: Any) -> tuple[ModelClient, Completions]:
+    completions = Completions(response)
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    return build_model(
+        {"provider": "asicloud", "model": "minimax/hosted-model", **raw}, client=fake
+    ), completions
+
+
+def test_asicloud_defaults_but_needs_a_model() -> None:
+    settings = model_settings({"provider": "asicloud", "model": "m"})
+    assert settings.base_url == providers.ASI_CLOUD_BASE_URL
+    assert settings.api_key_env == "ASI_CLOUD_API_KEY"
+    with pytest.raises(ConfigError, match=r"model\.model is required for asicloud"):
+        model_settings({"provider": "asicloud"})
+
+
+def test_chat_completions_request_and_usage() -> None:
+    client, completions = chat(chat_response(), max_tokens=2048)
+    assert (client.provider, client.model) == ("asicloud", "minimax/hosted-model")
+    reply = client.complete("check the runs", system="be brief")
+    assert reply.text == "both runs use split v2"
+    assert reply.usage == Usage(model_tokens=130)
+    assert reply.model == "minimax/hosted-model"
+    assert completions.calls == [
+        {
+            "model": "minimax/hosted-model",
+            "messages": [
+                {"role": "system", "content": "be brief"},
+                {"role": "user", "content": "check the runs"},
+            ],
+            "max_tokens": 2048,
+        }
+    ]
+
+
+def test_inline_reasoning_is_removed_and_totals_preferred() -> None:
+    client, _ = chat(
+        chat_response(
+            "<think>compare the splits\nfirst</think>\n\nsplits match", usage={"total_tokens": 99}
+        )
+    )
+    reply = client.complete("x")
+    assert (reply.text, reply.usage) == ("splits match", Usage(model_tokens=99))
+
+
+def test_a_content_filter_raises() -> None:
+    client, _ = chat(chat_response(None, finish="content_filter"))
+    with pytest.raises(ModelRefusedError, match="content filter"):
+        client.complete("x")
+
+
+def test_openai_client_wiring(monkeypatch: pytest.MonkeyPatch) -> None:
+    made: dict[str, Any] = {}
+
+    class OpenAI:
+        def __init__(self, **options: Any) -> None:
+            made.clear()
+            made.update(options)
+
+    monkeypatch.setattr(providers, "_sdk", lambda module, extra: SimpleNamespace(OpenAI=OpenAI))
+    monkeypatch.setenv("ASI_CLOUD_API_KEY", "asi-key")
+    build_model({"provider": "asicloud", "model": "m"})
+    assert made == {"api_key": "asi-key", "base_url": providers.ASI_CLOUD_BASE_URL}
+
+    build_model(
+        {"provider": "openai_compatible", "model": "m", "base_url": "http://localhost:8000/v1"}
+    )
+    assert made == {"base_url": "http://localhost:8000/v1"}  # the SDK reads OPENAI_API_KEY itself
+
+    monkeypatch.delenv("ASI_CLOUD_API_KEY")
+    with pytest.raises(ConfigError, match="set ASI_CLOUD_API_KEY"):
+        build_model({"provider": "asicloud", "model": "m"})
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ({"provider": "openai_compatible", "model": "m"}, r"model\.base_url is required"),
+        (
+            {"provider": "asicloud", "model": "m", "effort": "high"},
+            "effort is not available with asicloud",
+        ),
+        ({"provider": "asicloud", "model": "m", "fallbacks": True}, "not available with asicloud"),
+    ],
+)
+def test_openai_compatible_settings(raw: dict[str, Any], message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        model_settings(raw)
+
+
+def test_no_embeddings_from_openai_compatible_hosts() -> None:
+    with pytest.raises(ConfigError, match="asicloud has no embeddings API"):
+        build_embedder({"provider": "asicloud"})

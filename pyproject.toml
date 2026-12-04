@@ -10,6 +10,7 @@ dependencies = []
 anthropic = ["anthropic>=1.0"]
 minimax = ["anthropic>=1.0"]
 gemini = ["google-genai>=1.0"]
+openai = ["openai>=1.0"]
 
 [project.scripts]
 impetus = "impetus.runtime.cli:main"
