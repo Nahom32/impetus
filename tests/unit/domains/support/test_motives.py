@@ -108,3 +108,14 @@ def test_a_feature_request_needs_product_approval() -> None:
     assert request.required_capability == "file_feature_request"
     assert request.unlocks == frozenset()
     assert FeatureRequest(SETTINGS).propose(observed("thanks!"), state()) == []
+
+
+def test_a_feature_read_from_a_customer_message_is_proposed_too() -> None:
+    message = observed(
+        "read the customer's message",
+        findings=[
+            {"claim": "wants dark mode", "data": {"feature": "dark mode"}, "confidence": 0.8}
+        ],
+    )
+    [request] = FeatureRequest(SETTINGS).propose(message, state())
+    assert request.target_outcome == "file a feature request: dark mode"

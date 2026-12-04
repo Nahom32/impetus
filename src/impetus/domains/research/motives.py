@@ -25,7 +25,7 @@ from impetus.core.records import (
     Evidence,
     OutcomeStatus,
     Proposal,
-    observed_evidence,
+    observed_findings,
 )
 from impetus.core.snapshot import Snapshot
 from impetus.domains.research.settings import (
@@ -183,9 +183,14 @@ class ExplainerDiscovery:
         objective_id = event.objective_id
         if objective_id is None or objective_id not in snapshot.objectives:
             return []
-        found = observed_evidence(event)
-        name = found.data.get("explainer")
-        if not isinstance(name, str) or not name.strip():
+        found = next(
+            (e for e in observed_findings(event) if isinstance(e.data.get("explainer"), str)),
+            None,
+        )
+        if found is None:
+            return []
+        name = str(found.data["explainer"])
+        if not name.strip():
             return []
         if name in self.settings.explainers:
             if _known(snapshot, objective_id, run_outcome(name)):

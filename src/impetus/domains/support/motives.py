@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from impetus.core.budget import Usage
 from impetus.core.ids import ObjectiveId
 from impetus.core.lifecycle import GoalState
-from impetus.core.records import Event, EventKind, Evidence, Proposal, observed_evidence
+from impetus.core.records import Event, EventKind, Evidence, Proposal, observed_findings
 from impetus.core.snapshot import Snapshot
 from impetus.domains.support.settings import (
     DIAGNOSE,
@@ -253,9 +253,14 @@ class FeatureRequest:
         objective_id = event.objective_id
         if objective_id is None or objective_id not in snapshot.objectives:
             return []
-        found = observed_evidence(event)
-        feature = found.data.get("feature")
-        if not isinstance(feature, str) or not feature.strip():
+        found = next(
+            (e for e in observed_findings(event) if isinstance(e.data.get("feature"), str)),
+            None,
+        )
+        if found is None:
+            return []
+        feature = str(found.data["feature"])
+        if not feature.strip():
             return []
         outcome = FEATURE + feature
         if _known(snapshot, objective_id, outcome):
