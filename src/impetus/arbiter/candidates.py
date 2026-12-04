@@ -75,7 +75,15 @@ class Waiting:
 def gather(
     snapshot: Snapshot, proposals: Sequence[Proposal]
 ) -> tuple[list[Candidate], list[Waiting]]:
-    """Runnable goals plus new proposals, and the open goals that must wait."""
+    """Runnable goals plus new proposals, and the open goals that must wait.
+
+    An Active goal with jobs running is waiting on an external event, so it is
+    listed as waiting: other work can run meanwhile, and the commitment manager
+    blocks it on its jobs.
+
+    Concluded objectives take no more work, so their goals and proposals are
+    left out entirely.
+    """
     by_goal: dict[GoalId, Proposal] = {}
     fresh: list[Proposal] = []
     for proposal in proposals:
@@ -88,7 +96,12 @@ def gather(
     candidates: list[Candidate] = []
     waiting: list[Waiting] = []
     for goal in sorted(snapshot.open_goals(), key=lambda g: g.id):
-        if goal.state in RUNNABLE:
+        if snapshot.objective(goal.objective_id).concluded:
+            continue
+        if goal.state is GoalState.ACTIVE and goal.outstanding_jobs:
+            jobs = ", ".join(sorted(goal.outstanding_jobs))
+            waiting.append(Waiting(goal, f"active; waiting on its running jobs ({jobs})"))
+        elif goal.state in RUNNABLE:
             candidates.append(
                 Candidate(snapshot.objective(goal.objective_id), goal, by_goal.get(goal.id))
             )
@@ -96,6 +109,6 @@ def gather(
             waiting.append(Waiting(goal, f"{goal.state}; waiting to be woken"))
     for proposal in fresh:
         objective = snapshot.objectives.get(proposal.objective_id)
-        if objective is not None:
+        if objective is not None and not objective.concluded:
             candidates.append(Candidate(objective, proposal=proposal))
     return candidates, waiting

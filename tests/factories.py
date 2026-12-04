@@ -1,6 +1,5 @@
 """Builders for core records with sensible defaults, for use in tests."""
 
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -113,14 +112,15 @@ _PATHS = {
 }
 
 
-def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
+def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD, **objective_fields: Any) -> None:
     """Store the objective and ``goals`` as given, walking each up from Candidate.
 
     The objective's budget has ``reserved`` already reserved, which should match
-    the allowances the goals hold.
+    the allowances the goals hold; ``objective_fields`` override its other fields.
     """
+    budget = Budget(limit=Usage(gpu_hours=10), reserved=reserved)
     with store.transaction() as uow:
-        uow.save_objective(objective(budget=Budget(limit=Usage(gpu_hours=10), reserved=reserved)))
+        uow.save_objective(objective(**({"budget": budget} | objective_fields)))
         for target in goals:
             uow.save_goal(
                 goal(
@@ -134,7 +134,7 @@ def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
             current = uow.snapshot().goal(target.id)
             for state in _PATHS[target.state]:
                 if state is target.state:
-                    current = replace(target, attempts=current.attempts)
+                    current = target
                 else:
                     current = current.transition(state, allowance=held(target.id))
                 uow.save_goal(current)

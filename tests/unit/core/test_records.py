@@ -23,6 +23,8 @@ from impetus.core.records import (
     Capability,
     CapabilityKind,
     Checkpoint,
+    Conclusion,
+    ConclusionKind,
     Decision,
     DecisionAction,
     DispatchRequest,
@@ -355,3 +357,11 @@ def test_interpretation_needs_name_and_version() -> None:
 def test_excluded_alternative_cannot_be_selected() -> None:
     with pytest.raises(ValueError, match="excluded alternative"):
         Alternative(subject=GoalId("g"), selected=True, reason="best", eligible=False)
+
+
+def test_conclusion() -> None:
+    done = Conclusion(kind=ConclusionKind.DELIVERED, at=NOW, note="comparison delivered")
+    assert objective(conclusion=done).concluded
+    assert not objective().concluded
+    with pytest.raises(ValueError, match="note"):
+        Conclusion(kind=ConclusionKind.CANCELLED, at=NOW, note="")

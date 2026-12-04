@@ -10,8 +10,8 @@ ranking tier that separates them:
 - unlocking more deliverables justifies one only by at least ``unlock_margin``;
 - being cheaper never does.
 
-When the active goal has jobs running, interrupting it wastes more, so only the
-tiers up to ``with_running_jobs`` (time pressure, by default) can justify it.
+An active goal waiting on its own running jobs isn't a candidate at all (see
+``candidates.gather``): it gets blocked on them, freeing the foreground.
 """
 
 from dataclasses import dataclass
@@ -29,8 +29,6 @@ class Switch:
 class SwitchingPolicy:
     interruptible_by: Tier = Tier.UNLOCKS
     """The least important tier at which a challenger may interrupt."""
-    with_running_jobs: Tier = Tier.THREAT
-    """The same, when the active goal has outstanding jobs."""
     unlock_margin: int = 2
     """Extra deliverables a challenger must unlock to interrupt on that tier alone."""
 
@@ -43,17 +41,13 @@ class SwitchingPolicy:
         a, c = rank_of(active), rank_of(challenger)
         tier = deciding_tier(c, a)
         name, other = active.candidate.outcome, challenger.candidate.outcome
-        goal = active.candidate.goal
-        running = goal is not None and bool(goal.outstanding_jobs)
-        limit = self.with_running_jobs if running else self.interruptible_by
         why = compare(challenger, active)
 
-        if tier > limit:
-            context = " while its jobs are running" if running else ""
+        if tier > self.interruptible_by:
             return Switch(
                 False,
                 f"keeping {name!r}: {other!r} leads only on {tier.name.lower()}"
-                f" ({why}), not enough to interrupt it{context}",
+                f" ({why}), not enough to interrupt it",
             )
         if tier is Tier.UNLOCKS and c.unlocks - a.unlocks < self.unlock_margin:
             return Switch(
