@@ -408,6 +408,53 @@ class Capability:
         _require_text("name", self.name)
 
 
+class Infeasibility(StrEnum):
+    """Why a candidate cannot use the capability it requires."""
+
+    UNKNOWN_CAPABILITY = "unknown_capability"
+    """No capability with that name is registered."""
+    UNKNOWN_OBJECTIVE = "unknown_objective"
+    NOT_PERMITTED = "not_permitted"
+    """The candidate's objective does not allow this capability."""
+    PERMISSION_DENIED = "permission_denied"
+    """The agent lacks a permission the capability requires."""
+    PRECONDITION_UNMET = "precondition_unmet"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FeasibilityProblem:
+    kind: Infeasibility
+    detail: str
+
+    def __post_init__(self) -> None:
+        _require_text("detail", self.detail)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Feasibility:
+    """Whether a candidate can use its required capability, and at what cost.
+
+    Every problem found is listed, so a decision can explain an exclusion in
+    full. ``estimated_cost`` is known whenever the capability exists.
+    """
+
+    capability: str
+    estimated_cost: Usage | None
+    problems: tuple[FeasibilityProblem, ...] = ()
+
+    def __post_init__(self) -> None:
+        unknown = any(p.kind is Infeasibility.UNKNOWN_CAPABILITY for p in self.problems)
+        if unknown != (self.estimated_cost is None):
+            raise ValueError("an estimated cost is required exactly when the capability exists")
+
+    @property
+    def feasible(self) -> bool:
+        return not self.problems
+
+    def has(self, kind: Infeasibility) -> bool:
+        return any(p.kind is kind for p in self.problems)
+
+
 # -------------------------------------------------------------------- decisions
 
 

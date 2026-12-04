@@ -24,7 +24,10 @@ from impetus.core.records import (
     DecisionAction,
     Event,
     EventKind,
+    Feasibility,
+    FeasibilityProblem,
     Goal,
+    Infeasibility,
     Proposal,
     Provenance,
 )
@@ -54,6 +57,18 @@ class DictRegistry:
 
     def available(self) -> Sequence[Capability]:
         return list(self._caps.values())
+
+    def assess(self, candidate: Proposal | Goal, snapshot: Snapshot) -> Feasibility:
+        cap = self._caps.get(candidate.required_capability)
+        return Feasibility(
+            capability=candidate.required_capability,
+            estimated_cost=None if cap is None else cap.estimated_cost,
+            problems=()
+            if cap
+            else (
+                FeasibilityProblem(kind=Infeasibility.UNKNOWN_CAPABILITY, detail="not registered"),
+            ),
+        )
 
 
 class WaitArbiter:
