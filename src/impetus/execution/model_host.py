@@ -11,7 +11,8 @@ Jobs live in memory: after a restart the host has no record of them, and
 reconciliation reports those attempts as failed so they can be tried again.
 """
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from impetus.core.budget import Usage
@@ -27,11 +28,57 @@ SYSTEM = (
 )
 
 
+STRUCTURED = (
+    "Reply with a single JSON object and nothing else:"
+    ' {"succeeded": true or false, "summary": "<what you found or did>",'
+    ' "data": {<the facts you established, as "key": value pairs>}}.'
+)
+
+
+class MalformedReplyError(ValueError):
+    """A structured reply is not the JSON object asked for."""
+
+
+def parse_structured(text: str) -> tuple[bool, str, dict[str, object]]:
+    """``(succeeded, summary, data)`` from a structured reply."""
+    body = text.strip()
+    if body.startswith("```"):
+        body = body.strip("`").removeprefix("json").strip()
+    try:
+        reply = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise MalformedReplyError(f"not JSON ({exc.msg})") from None
+    if not isinstance(reply, dict):
+        raise MalformedReplyError("not a JSON object")
+    succeeded, summary, data = reply.get("succeeded"), reply.get("summary"), reply.get("data", {})
+    if not isinstance(succeeded, bool):
+        raise MalformedReplyError('"succeeded" must be true or false')
+    if not isinstance(summary, str) or not summary.strip():
+        raise MalformedReplyError('"summary" must be non-empty text')
+    if not isinstance(data, dict):
+        raise MalformedReplyError('"data" must be an object')
+    return succeeded, summary.strip(), {str(k): v for k, v in data.items() if v is not None}
+
+
 class ModelHost:
-    def __init__(self, client: ModelClient, clock: Clock, *, system: str = SYSTEM) -> None:
+    """With ``structured``, each call must reply with JSON naming whether it
+    succeeded, a summary, and the facts it established; those facts reach the
+    motives as evidence data. A reply that is not that JSON fails the job and is
+    kept in ``malformed``."""
+
+    def __init__(
+        self,
+        client: ModelClient,
+        clock: Clock,
+        *,
+        system: str = SYSTEM,
+        structured: bool = False,
+    ) -> None:
         self._client = client
         self._clock = clock
-        self._system = system
+        self._system = system + (" " + STRUCTURED if structured else "")
+        self._structured = structured
+        self.malformed: list[tuple[AttemptId, str]] = []
         self._jobs: dict[AttemptId, HostJob] = {}
         self._queued: list[Brief] = []
         self._changed: list[HostJob] = []
@@ -88,10 +135,28 @@ class ModelHost:
         except Exception as exc:
             self._finish(job, JobStatus.FAILED, summary=f"model call failed: {exc}")
             return
-        self._finish(job, JobStatus.SUCCEEDED, summary=reply.text.strip(), usage=reply.usage)
+        if not self._structured:
+            self._finish(job, JobStatus.SUCCEEDED, summary=reply.text.strip(), usage=reply.usage)
+            return
+        try:
+            succeeded, summary, data = parse_structured(reply.text)
+        except MalformedReplyError as exc:
+            self.malformed.append((brief.attempt_id, reply.text))
+            self._finish(
+                job, JobStatus.FAILED, summary=f"malformed reply: {exc}", usage=reply.usage
+            )
+            return
+        status = JobStatus.SUCCEEDED if succeeded else JobStatus.FAILED
+        self._finish(job, status, summary=summary, usage=reply.usage, data=data)
 
     def _finish(
-        self, job: HostJob, status: JobStatus, *, summary: str, usage: Usage | None = None
+        self,
+        job: HostJob,
+        status: JobStatus,
+        *,
+        summary: str,
+        usage: Usage | None = None,
+        data: Mapping[str, object] | None = None,
     ) -> None:
         self._record(
             replace(
@@ -101,6 +166,7 @@ class ModelHost:
                 revision=job.revision + 1,
                 summary=summary,
                 usage=job.usage if usage is None else usage,
+                data=dict(data or {}),
             )
         )
 

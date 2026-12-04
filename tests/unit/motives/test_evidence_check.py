@@ -182,3 +182,25 @@ def test_a_new_value_reopens_the_question() -> None:
     )
     [proposal] = MOTIVE.propose(outcome(split("C", "split-3"), goal_id="run_c"), snap)
     assert proposal.evidence[0].data["values"] == ("split-1", "split-2", "split-3")
+
+
+def test_splits_read_from_free_text_are_compared_too() -> None:
+    read = observation(
+        Evidence(
+            source="interpreter:model",
+            claim="read a colleague's note",
+            observed_at=NOW,
+            data={
+                "findings": [
+                    {
+                        "claim": "run B used split-2",
+                        "refs": ["B"],
+                        "data": {"eval_split": "split-2"},
+                        "confidence": 0.9,
+                    }
+                ]
+            },
+        )
+    )
+    [p] = MOTIVE.propose(read, snapshot(RUN_A))
+    assert p.evidence[0].claim == "results disagree on eval_split: split-1, split-2"

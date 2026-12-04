@@ -160,3 +160,32 @@ def test_an_outstanding_rerun_is_raised_again_on_later_outcomes() -> None:
         == []
     )
     assert CorrectiveRerun(SETTINGS).propose(finished("ghost"), snap) == []
+
+
+def test_an_explainer_read_from_free_text_is_proposed_too() -> None:
+    from impetus.core.ids import EventId
+    from impetus.core.records import Event, EventKind, Provenance
+    from tests.factories import NOW
+
+    interpreted = Event(
+        id=EventId("evt_read"),
+        kind=EventKind.OBSERVATION,
+        occurred_at=NOW,
+        provenance=Provenance(source="interpreter:model", received_at=NOW),
+        objective_id=OBJ,
+        payload={
+            "claim": "a survey benchmarks PGExplainer",
+            "refs": [],
+            "data": {
+                "findings": [
+                    {
+                        "claim": "new explainer",
+                        "data": {"explainer": "PGExplainer"},
+                        "confidence": 0.9,
+                    }
+                ]
+            },
+        },
+    )
+    [extend] = ExplainerDiscovery(SETTINGS).propose(interpreted, state())
+    assert extend.target_outcome == "add explainer PGExplainer to the comparison"

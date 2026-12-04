@@ -15,12 +15,12 @@ from datetime import datetime
 from pathlib import Path
 
 from impetus.core.clock import ManualClock
-from impetus.eval.cluster import Cluster, Execution
+from impetus.eval.cluster import Cluster, Environment, Execution
 from impetus.eval.scenario import START, Scenario
 from impetus.eval.systems import Activity, Delivery, ImpetusSystem, System
 from impetus.runtime.config import Config, parse
 
-type Factory = Callable[[Config, ManualClock, Cluster, Path], System]
+type Factory = Callable[[Config, ManualClock, Environment, Path], System]
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,11 +46,19 @@ class Run:
 
 
 def simulate(
-    scenario: Scenario, factory: Factory = ImpetusSystem, *, max_steps: int = 10_000
+    scenario: Scenario,
+    factory: Factory = ImpetusSystem,
+    *,
+    environment: Callable[[ManualClock], Environment] | None = None,
+    max_steps: int = 10_000,
 ) -> Run:
+    """Run ``scenario`` against the system ``factory`` makes. The work happens on
+    the scripted cluster unless ``environment`` provides another."""
     config = parse(scenario.config)
     clock = ManualClock(START)
-    cluster = Cluster(clock, scenario.script)
+    cluster: Environment = (
+        Cluster(clock, scenario.script) if environment is None else environment(clock)
+    )
     began = time.perf_counter()
     with tempfile.TemporaryDirectory() as folder:
         system = factory(config, clock, cluster, Path(folder) / "state.db")

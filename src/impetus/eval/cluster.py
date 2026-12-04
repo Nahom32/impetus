@@ -9,15 +9,29 @@ not from what a system believes it ran.
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Protocol
 
 from impetus.core.budget import Usage
 from impetus.core.ids import AttemptId, GoalId
 from impetus.core.protocols import Clock
 from impetus.core.records import Goal
+from impetus.execution.executor import Executor
 from impetus.execution.simulated import JobSpec, SimulatedExecutor
 
 type Script = Callable[[str], JobSpec]
 """How the cluster handles work, by the outcome it pursues."""
+
+
+class Environment(Protocol):
+    """Where the work happens: the scripted cluster, or an LLM agent's workshop."""
+
+    @property
+    def executor(self) -> Executor: ...
+
+    @property
+    def executions(self) -> list["Execution"]: ...
+
+    def next_report_at(self) -> datetime | None: ...
 
 
 @dataclass(frozen=True, slots=True)

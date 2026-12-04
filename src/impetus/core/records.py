@@ -183,6 +183,46 @@ def observed_evidence(event: Event) -> Evidence:
     )
 
 
+def observed_findings(event: Event, *, minimum_confidence: float = 0.5) -> tuple[Evidence, ...]:
+    """An observation's evidence, followed by each finding an interpreter made.
+
+    An interpreter records what it read as an observation whose ``data`` holds
+    ``findings``; each becomes evidence of its own (its claim, refs, and data),
+    so motives reading facts from data see what was read from free text as
+    well as what was reported directly. Findings less confident than
+    ``minimum_confidence`` are left out.
+    """
+    summary = observed_evidence(event)
+    findings = summary.data.get("findings")
+    if not isinstance(findings, list | tuple):
+        return (summary,)
+    read: list[Evidence] = [summary]
+    for finding in findings:
+        if not isinstance(finding, Mapping):
+            continue
+        confidence = finding.get("confidence", 1.0)
+        claim, data, refs = finding.get("claim"), finding.get("data", {}), finding.get("refs", ())
+        if (
+            not isinstance(confidence, int | float)
+            or confidence < minimum_confidence
+            or not isinstance(claim, str)
+            or not claim.strip()
+            or not isinstance(data, Mapping)
+            or not isinstance(refs, list | tuple)
+        ):
+            continue
+        read.append(
+            Evidence(
+                source=summary.source,
+                claim=claim,
+                observed_at=summary.observed_at,
+                refs=tuple(str(r) for r in refs),
+                data=data,
+            )
+        )
+    return tuple(read)
+
+
 # ------------------------------------------------------------------- objectives
 
 

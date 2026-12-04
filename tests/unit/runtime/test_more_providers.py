@@ -339,6 +339,26 @@ def test_openai_compatible_settings(raw: dict[str, Any], message: str) -> None:
         model_settings(raw)
 
 
-def test_no_embeddings_from_openai_compatible_hosts() -> None:
-    with pytest.raises(ConfigError, match="asicloud has no embeddings API"):
-        build_embedder({"provider": "asicloud"})
+def test_openai_compatible_embeddings() -> None:
+    @dataclass
+    class Embeddings:
+        calls: list[dict[str, Any]] = field(default_factory=list)
+
+        def create(self, **request: Any) -> Any:
+            self.calls.append(request)
+            data = [
+                SimpleNamespace(index=i, embedding=[float(len(t)), 1.0])
+                for i, t in enumerate(request["input"])
+            ]
+            return SimpleNamespace(data=list(reversed(data)))  # order restored by index
+
+    embeddings = Embeddings()
+    embedder = build_embedder(
+        {"provider": "asicloud"}, client=SimpleNamespace(embeddings=embeddings)
+    )
+    assert isinstance(embedder, Embedder)
+    assert embedder.model == "BAAI/bge-base-en-v1.5"
+    assert embedder.embed(["ab", "abcd"]) == [[2.0, 1.0], [4.0, 1.0]]
+    assert embeddings.calls == [{"model": "BAAI/bge-base-en-v1.5", "input": ["ab", "abcd"]}]
+    with pytest.raises(ConfigError, match=r"embedder\.model is required"):
+        build_embedder({"provider": "openai_compatible", "base_url": "http://x/v1"})

@@ -8,7 +8,7 @@ say what changed; ``StubHost`` is an in-memory one whose jobs tests finish by
 hand.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Protocol, runtime_checkable
@@ -82,6 +82,8 @@ class HostJob:
     artifacts: tuple[str, ...] = ()
     summary: str = ""
     """The host's account of what it did, reported as evidence when the job ends."""
+    data: Mapping[str, object] = field(default_factory=dict, hash=False)
+    """Facts the job established, recorded in that evidence for motives to read."""
 
 
 @runtime_checkable
@@ -145,7 +147,11 @@ class HostExecutor:
         status = OutcomeStatus(job.status.value) if finished else OutcomeStatus.PROGRESS
         evidence: tuple[Evidence, ...] = ()
         if finished and job.summary.strip():
-            evidence = (Evidence(source=self.name, claim=job.summary, observed_at=job.updated_at),)
+            evidence = (
+                Evidence(
+                    source=self.name, claim=job.summary, observed_at=job.updated_at, data=job.data
+                ),
+            )
         return Report(
             outcome=Outcome(
                 goal_id=job.goal_id,

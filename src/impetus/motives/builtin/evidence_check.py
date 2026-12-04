@@ -21,7 +21,7 @@ from impetus.core.records import (
     EventKind,
     Evidence,
     Proposal,
-    observed_evidence,
+    observed_findings,
 )
 from impetus.core.snapshot import Snapshot
 
@@ -115,7 +115,7 @@ def _evidence_in(event: Event) -> tuple[Evidence, ...]:
     if event.outcome is not None:
         return event.outcome.evidence
     if event.kind is EventKind.OBSERVATION:
-        return (observed_evidence(event),)
+        return observed_findings(event)
     return ()
 
 
