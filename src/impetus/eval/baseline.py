@@ -112,6 +112,7 @@ class QueueBaseline:
             )
             self._spend(outcome.usage)
             self.activity.applied.append((self._clock.now(), outcome.attempt_id))
+            self.activity.found(outcome)
             callback = Callback(
                 goal_id=outcome.goal_id,
                 attempt_id=outcome.attempt_id,

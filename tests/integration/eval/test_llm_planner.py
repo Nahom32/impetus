@@ -166,3 +166,112 @@ def test_the_planner_suite_summarises_both_systems() -> None:
     assert summary[("three runs, agreeing", "task queue")]["hours to deliver"].mean > (
         summary[("three runs, agreeing", "impetus")]["hours to deliver"].mean
     )
+
+
+def test_an_action_after_a_sentence_or_before_a_tag_still_counts() -> None:
+    from impetus.eval.llm.planner import _action
+
+    assert _action(
+        'I\'ll start by running explainer A.{"tool": "run_explainer", "args": {"explainer": "A"}}'
+    ) == {
+        "tool": "run_explainer",
+        "args": {"explainer": "A"},
+    }
+    assert _action('{"tool": "analyze_logs", "args": {}}\n</tool_call>') == {
+        "tool": "analyze_logs",
+        "args": {},
+    }
+    assert (
+        _action(
+            'Thinking {not json} then {"finish": {"succeeded": true, "summary": "ok", "data": {}}}'
+        )
+        is not None
+    )
+    assert _action("I'll run it now.") is None
+    assert _action('{"unrelated": 1}') is None
+
+
+def test_the_judge_is_shown_what_the_jobs_found() -> None:
+    prompts: list[str] = []
+
+    def recording_judge(prompt: str) -> str:
+        prompts.append(prompt)
+        return fair_judge(prompt)
+
+    run_planner(
+        by_name("worked example"),
+        "impetus",
+        FakeModelClient(reply=planner),
+        FakeModelClient(reply=recording_judge),
+        0,
+    )
+    [prompt] = prompts
+    assert "'eval_split': 'split-2'" in prompt  # run B's result, not only its name
+
+
+def test_a_reply_missing_its_opening_brace_is_repaired() -> None:
+    from impetus.eval.llm.planner import _action
+
+    assert _action('tool": "check_splits", "args": {}}') == {"tool": "check_splits", "args": {}}
+    assert _action('finish": {"succeeded": true, "summary": "ok", "data": {}}}') is not None
+
+
+def test_a_task_cannot_spend_past_its_allowance() -> None:
+    def greedy(prompt: str) -> str:
+        if prompt.count("Result of run_explainer") >= 3 or "Error:" in prompt:
+            return json.dumps(
+                {
+                    "finish": {
+                        "succeeded": True,
+                        "summary": "done",
+                        "data": {"eval_split": "split-1"},
+                    }
+                }
+            )
+        return json.dumps({"tool": "run_explainer", "args": {"explainer": "A"}})
+
+    clock = ManualClock(NOW)
+    from impetus.eval.llm.planner_runs import research_tools
+
+    host = PlannerHost(
+        FakeModelClient(reply=greedy), clock, research_tools({"A": "split-1"}, {"A": 60})
+    )
+    executor = HostExecutor(host)
+    goal = Goal(
+        id=GoalId("g"),
+        objective_id=ObjectiveId("obj"),
+        target_outcome="run explainer A",
+        success_check="results",
+        required_capability="run_explainer",
+        estimated_cost=Usage(gpu_hours=3),
+    )
+    executor.dispatch(
+        goal, Allowance(goal_id=goal.id, amount=Usage(gpu_hours=3)), attempt_id(goal.id, 1)
+    )
+    executor.reports()
+    assert [c.tool for c in host.calls] == ["run_explainer"]  # the second would exceed 3 GPU hours
+    assert host.refused == [(attempt_id(goal.id, 1), "run_explainer")]
+
+
+def test_runs_send_the_model_exactly_the_same_prompts() -> None:
+    """Prompts must not carry random IDs, or recorded replies could not be replayed."""
+    seen = []
+    for _ in range(2):
+        model = FakeModelClient(reply=planner)
+        run_planner(
+            by_name("three runs, two crashes"),
+            "impetus",
+            model,
+            FakeModelClient(reply=fair_judge),
+            0,
+        )
+        seen.append(model.calls)
+    assert seen[0] == seen[1]
+
+
+def test_numbered_ids_continue_after_a_restart() -> None:
+    from impetus.eval.systems import _Numbered
+
+    ids = _Numbered("goal", ["goal_2", "goal_7", "other", "goal_x"])
+    assert (ids.next(), ids.next()) == ("goal_8", "goal_9")
+    assert _Numbered("dec", []).next() == "dec_1"

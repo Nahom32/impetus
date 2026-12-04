@@ -52,8 +52,10 @@ def test_samples_keep_the_variation_between_live_calls(tmp_path: Path) -> None:
         "first",
         "second",
     ]
-    with pytest.raises(ValueError, match="in order"):
-        cassette.put("k", 3, {})
+    cassette.put("k", 2, {"late": True})  # first reached in a later sample
+    assert (cassette.get("k", 0), cassette.get("k", 2)) == (None, {"late": True})
+    with pytest.raises(ValueError, match="already recorded"):
+        cassette.put("k", 2, {})
 
 
 def test_recording_needs_a_live_client(tmp_path: Path) -> None:
@@ -89,3 +91,14 @@ def test_spread() -> None:
     assert str(spread([5.0])) == "5"
     with pytest.raises(ValueError, match="no values"):
         spread([])
+
+
+def test_pruning_drops_replies_nothing_asked_for(tmp_path: Path) -> None:
+    cassette = Cassette.open(tmp_path / "c.json")
+    cassette.put("asked", 0, {"a": 1})
+    cassette.put("asked", 1, {"a": 2})
+    cassette.put("stale", 0, {"b": 1})
+    cassette.used.clear()
+    cassette.get("asked", 0)
+    assert cassette.prune() == 2
+    assert cassette.entries == {"asked": [{"a": 1}]}

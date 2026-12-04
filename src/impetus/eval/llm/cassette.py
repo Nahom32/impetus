@@ -40,6 +40,8 @@ class Cassette:
     path: Path
     entries: dict[str, list[Any]] = field(default_factory=dict)
     changed: bool = False
+    used: set[tuple[str, int]] = field(default_factory=set)
+    """Which (prompt, sample) replies this run asked for."""
 
     @classmethod
     def open(cls, path: Path) -> "Cassette":
@@ -59,16 +61,38 @@ class Cassette:
         self.changed = False
 
     def get(self, key: str, sample: int) -> Any | None:
+        self.used.add((key, sample))
         samples = self.entries.get(key, [])
         return samples[sample] if sample < len(samples) else None
 
-    def put(self, key: str, sample: int, value: Any) -> None:
-        samples = self.entries.setdefault(key, [])
-        if sample != len(samples):
-            raise ValueError(
-                f"samples are recorded in order; expected {len(samples)}, got {sample}"
+    def prune(self) -> int:
+        """Drop replies this run never asked for, e.g. to prompts that have since
+        changed. Only sensible after a complete run. Returns how many went."""
+        dropped = 0
+        for key in list(self.entries):
+            samples = self.entries[key]
+            kept = [v if (key, i) in self.used else None for i, v in enumerate(samples)]
+            dropped += sum(
+                1 for a, b in zip(samples, kept, strict=True) if a is not None and b is None
             )
-        samples.append(value)
+            while kept and kept[-1] is None:
+                kept.pop()
+            if kept:
+                self.entries[key] = kept
+            else:
+                del self.entries[key]
+        if dropped:
+            self.changed = True
+        return dropped
+
+    def put(self, key: str, sample: int, value: Any) -> None:
+        """Record sample ``sample`` for ``key``. Samples may be recorded out of
+        order (a prompt first reached in sample 2, say); gaps are kept as null."""
+        samples = self.entries.setdefault(key, [])
+        samples.extend([None] * (sample + 1 - len(samples)))
+        if samples[sample] is not None:
+            raise ValueError(f"sample {sample} is already recorded for this prompt")
+        samples[sample] = value
         self.changed = True
 
 
@@ -120,6 +144,7 @@ class RecordedModel:
             reply = self._live.complete(prompt, system=system)
             stored = {"text": reply.text, "model": reply.model, "usage": reply.usage.as_dict()}
             self._cassette.put(key, self._sample, stored)
+            self._cassette.save()  # a paid reply is never lost to a later failure
             self.tally.live_calls += 1
         reply = ModelReply(text=stored["text"], model=stored["model"], usage=Usage(stored["usage"]))
         self.tally.calls += 1
@@ -165,6 +190,7 @@ class RecordedEmbedder:
                 self._cassette.put(
                     _key("embedding", self.model, text), 0, [float(x) for x in vector]
                 )
+            self._cassette.save()
             self.tally.live_calls += 1
         self.tally.calls += 1
         vectors_out: list[list[float]] = []

@@ -90,6 +90,12 @@ class Models:
         for cassette in self.cassettes.values():
             cassette.save()
 
+    def prune(self) -> int:
+        """After a complete recording, drop replies nothing asked for."""
+        dropped = sum(c.prune() for c in self.cassettes.values())
+        self.save()
+        return dropped
+
     def misses(self) -> int:
         return sum(t.misses for tallies in self.tallies.values() for t in tallies)
 
@@ -253,6 +259,10 @@ def render(results: Sequence[Results], usage: dict[str, dict[str, float]], sampl
         "- The judge is a model too, and is only asked where the domain's checks cannot",
         "  decide (a partial delivery, say).",
         "- The baseline queue is the same reconstruction as in the simulated suite.",
+        "- The agent host keeps each task within its allowance (a tool call that would",
+        "  exceed it is refused) and accepts an action after a sentence or before a stray",
+        '  tag, or missing only its opening `{"`, as some providers return reasoning',
+        "  models' answers. Both systems get exactly the same host.",
         "",
     ]
     return "\n".join(lines)

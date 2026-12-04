@@ -5,7 +5,7 @@ and restart, and in the end reports what it delivered. ``applied`` lists each
 attempt result the system took in, and when, for measuring time to resume.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +13,7 @@ from typing import Protocol
 
 from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
-from impetus.core.ids import AttemptId
+from impetus.core.ids import AttemptId, DecisionId, GoalId
 from impetus.core.protocols import Embedder, ModelClient
 from impetus.core.records import ConclusionKind
 from impetus.eval.cluster import Environment
@@ -44,6 +44,14 @@ class Activity:
     """The findings each recorded interpretation made, as plain data."""
     exclusions: set[str] = field(default_factory=set)
     """Why work was left out: each excluded alternative's first reason."""
+    findings: list[str] = field(default_factory=list)
+    """What each finished job reported: its claims and the facts in their data."""
+
+    def found(self, outcome: object) -> None:
+        """Record what a final outcome reported."""
+        for evidence in getattr(outcome, "evidence", ()):
+            data = dict(evidence.data)
+            self.findings.append(evidence.claim + (f" {data}" if data else ""))
 
 
 class System(Protocol):
@@ -101,6 +109,8 @@ class ImpetusSystem:
 
     def start(self) -> None:
         self._store = SQLiteGoalStore(self._path, clock=self._clock)
+        goals = _Numbered("goal", self._store.snapshot().goals)
+        decisions = _Numbered("dec", [d.id for d in self._store.decisions()])
         self._runtime = build(
             self._config,
             clock=self._clock,
@@ -108,6 +118,8 @@ class ImpetusSystem:
             executor=self._cluster.executor,
             model=self._model,
             embedder=self._embedder,
+            new_goal_id=lambda: GoalId(goals.next()),
+            new_decision_id=lambda: DecisionId(decisions.next()),
         )
         _, steps = self.runtime.agent.start()
         self._record(steps)
@@ -156,6 +168,7 @@ class ImpetusSystem:
             outcome = step.event.outcome
             if outcome is not None and outcome.is_final and not step.duplicate:
                 self.activity.applied.append((self._clock.now(), outcome.attempt_id))
+                self.activity.found(outcome)
             self.activity.decisions += len(step.decisions)
             if is_interpretation(step.event) and not step.duplicate:
                 data = step.event.payload.get("data", {})
@@ -166,6 +179,26 @@ class ImpetusSystem:
                 self.activity.exclusions.update(
                     a.reason.split("; ")[0] for a in decision.alternatives if not a.eligible
                 )
+
+
+class _Numbered:
+    """Reproducible IDs (``goal_1``, ``goal_2``, ...) that continue after the
+    highest already in the store, so a restart never reuses one. Random IDs
+    would leak into prompts (a resume note, an earlier attempt's result) and
+    make recorded model replies impossible to replay."""
+
+    def __init__(self, prefix: str, existing: Iterable[str]) -> None:
+        self._prefix = prefix
+        numbers = [
+            int(i.removeprefix(f"{prefix}_"))
+            for i in existing
+            if i.startswith(f"{prefix}_") and i.removeprefix(f"{prefix}_").isdigit()
+        ]
+        self._n = max(numbers, default=0)
+
+    def next(self) -> str:
+        self._n += 1
+        return f"{self._prefix}_{self._n}"
 
 
 def _plain(value: object) -> dict[str, object]:

@@ -10,7 +10,9 @@ action per turn, ``{"tool": name, "args": {...}}`` to call a tool or
 ``{"finish": {"succeeded": ..., "summary": ..., "data": {...}}}`` to end. The
 tools are a sandbox per domain backed by the scenario's ground truth; each
 takes simulated time and costs what the scenario says, so the job finishes when
-its tools would have, and its cost is what its tools (and the model) used.
+its tools would have, and its cost is what its tools (and the model) used. The
+host keeps each task within its allowance, as an execution adapter must: a tool
+call that would exceed what is left is refused, and the agent is told why.
 
 ``Workshop`` puts the host behind the same interface as the scripted cluster,
 recording every job and tool call, so the evaluation's systems, crashes, and
@@ -84,6 +86,8 @@ class PlannerHost:
         self._changed: list[HostJob] = []
         self.calls: list[ToolCall] = []
         self.malformed: list[tuple[AttemptId, str]] = []
+        self.refused: list[tuple[AttemptId, str]] = []
+        """Tool calls refused because they would exceed the task's allowance."""
 
     # ------------------------------------------------------------------- Host
 
@@ -148,6 +152,7 @@ class PlannerHost:
         transcript = [self._task(brief)]
         spent = timedelta(0)
         used = Usage()
+        left = brief.allowance
         result: tuple[JobStatus, str, dict[str, object]] | None = None
         for _ in range(MAX_TURNS):
             reply = self._model.complete("\n\n".join(transcript), system=SYSTEM)
@@ -171,10 +176,18 @@ class PlannerHost:
             if tool is None or not isinstance(args, Mapping):
                 transcript.append(f"You: {reply.text}\nError: no such tool, or args not an object.")
                 continue
+            if not tool.cost.fits_within(left):
+                transcript.append(
+                    f"You: {reply.text}\nError: {tool.name} costs {tool.cost}, more than the"
+                    f" {left} left of this task's allowance; finish with what you have."
+                )
+                self.refused.append((brief.attempt_id, tool.name))
+                continue
             output = dict(tool.run(args))
             self.calls.append(ToolCall(brief.attempt_id, tool.name, dict(args), output))
             spent += tool.time(args)
             used = used + tool.cost
+            left = left.saturating_sub(tool.cost)
             transcript.append(f"You: {reply.text}\nResult of {tool.name}: {json.dumps(output)}")
         if result is None:
             result = (JobStatus.FAILED, f"no finish within {MAX_TURNS} turns", {})
@@ -216,16 +229,28 @@ class PlannerHost:
 
 
 def _action(text: str) -> dict[str, Any] | None:
-    body = text.strip()
-    if body.startswith("```"):
-        body = body.strip("`").removeprefix("json").strip()
-    try:
-        action = json.loads(body)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(action, dict) or not ({"tool", "finish"} & set(action)):
-        return None
-    return action
+    """The first JSON object in the reply that names a tool or finishes.
+
+    Models often say a sentence first ("I'll run explainer A.") or add a stray
+    tag after the JSON; the action itself is still well formed, so it counts.
+    Some providers also drop the opening ``{"`` when they split a reasoning
+    model's thinking from its answer; a reply that starts ``tool":`` or
+    ``finish":`` is repaired.
+    """
+    stripped = text.lstrip()
+    if stripped.startswith(('tool"', 'finish"')):
+        text = '{"' + stripped
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            action, _ = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            action = None
+        if isinstance(action, dict) and {"tool", "finish"} & set(action):
+            return action
+        start = text.find("{", start + 1)
+    return None
 
 
 class Workshop:
