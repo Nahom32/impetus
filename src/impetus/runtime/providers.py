@@ -12,7 +12,16 @@ minimax    MiniMax, through its Anthropic-compatible    no (MiniMax publishes no
            (``impetus[minimax]``)
 gemini     Gemini, through the ``google-genai`` SDK      yes
            (``impetus[gemini]``)
+openai_    any OpenAI-compatible Chat Completions        no
+compatible endpoint, through the ``openai`` SDK
+           (``impetus[openai]``); set ``base_url``
+asicloud   models hosted on ASI:Cloud, through its       no
+           OpenAI-compatible endpoint
+           (``impetus[openai]``, ``ASI_CLOUD_API_KEY``)
 ========== ============================================ =========================
+
+The OpenAI-compatible providers have no default model: name it with ``model``,
+as the host lists it (``GET /v1/models``).
 
 Each SDK is imported only when its provider is configured. Any other provider
 is given as ``module:attribute`` naming a factory: for a model it takes the
@@ -25,6 +34,7 @@ they are charged to objectives alongside every other budgeted resource.
 import importlib
 import math
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -37,13 +47,15 @@ from impetus.runtime.domain import resolve
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MINIMAX_BASE_URL = "https://api.minimax.io/anthropic"
+ASI_CLOUD_BASE_URL = "https://inference.asicloud.cudos.org/v1"
 
 
 @dataclass(frozen=True, slots=True)
 class Provider:
     """What a built-in model provider needs to know."""
 
-    default_model: str
+    default_model: str | None
+    """``None`` when the model must be named in the configuration."""
     package: str
     """The optional extra that installs its SDK."""
     efforts: frozenset[str]
@@ -51,6 +63,7 @@ class Provider:
     """Whether server-side refusal fallbacks are available (and on by default)."""
     api_key_env: str | None = None
     """Environment variable holding the key, if the SDK does not read one itself."""
+    base_url: str | None = None
 
 
 PROVIDERS: Mapping[str, Provider] = {
@@ -71,9 +84,17 @@ PROVIDERS: Mapping[str, Provider] = {
         package="gemini",
         efforts=frozenset({"minimal", "low", "medium", "high", "xhigh"}),
     ),
+    "openai_compatible": Provider(default_model=None, package="openai", efforts=frozenset()),
+    "asicloud": Provider(
+        default_model=None,
+        package="openai",
+        efforts=frozenset(),
+        api_key_env="ASI_CLOUD_API_KEY",
+        base_url=ASI_CLOUD_BASE_URL,
+    ),
 }
 
-DEFAULT_MODEL = PROVIDERS["anthropic"].default_model
+DEFAULT_MODEL = "claude-opus-5-5"
 
 
 class ModelRefusedError(RuntimeError):
@@ -91,6 +112,7 @@ class ModelSettings:
     fallbacks: bool = False
     """Ask the API to rerun a refused request on a fallback model (Claude only)."""
     api_key_env: str | None = None
+    base_url: str | None = None
     options: Mapping[str, Any] = field(default_factory=dict)
     """Passed to the SDK's client constructor."""
 
@@ -99,21 +121,31 @@ def model_settings(raw: Mapping[str, Any]) -> ModelSettings:
     t = Table(raw, "model")
     name = t.text("provider", "anthropic")
     provider = PROVIDERS.get(name)
+    default_model = provider.default_model if provider else None
+    if provider is not None and default_model is None and "model" not in t.raw:
+        raise ConfigError(
+            f"model.model is required for {name}: use the ID the host lists at GET /v1/models"
+        )
     settings = ModelSettings(
         provider=name,
-        model=t.text("model", provider.default_model if provider else ""),
+        model=t.text("model", default_model or ""),
         unit=t.text("unit", "model_tokens"),
         max_tokens=t.integer("max_tokens", 16000, minimum=1),
         effort=t.text("effort", "") or None,
         fallbacks=t.flag("fallbacks", provider.fallbacks if provider else False),
         api_key_env=t.text("api_key_env", "") or (provider.api_key_env if provider else None),
+        base_url=t.text("base_url", "") or (provider.base_url if provider else None),
         options=t.table("options").raw,
     )
     t.done()
     if provider is not None:
         if settings.effort is not None and settings.effort not in provider.efforts:
+            if not provider.efforts:
+                raise ConfigError(f"model.effort is not available with {name}")
             allowed = ", ".join(sorted(provider.efforts))
             raise ConfigError(f"model.effort for {name} must be one of {allowed}")
+        if name == "openai_compatible" and settings.base_url is None:
+            raise ConfigError("model.base_url is required for openai_compatible")
         if settings.fallbacks and not provider.fallbacks:
             raise ConfigError(f"model.fallbacks is not available with {name}")
     return settings
@@ -194,6 +226,54 @@ def _estimate(settings: ModelSettings, prompt: str, system: str) -> Usage:
     """A conservative estimate without calling the API: about four characters a
     token for the input, plus the most the reply (thinking included) may use."""
     return Usage({settings.unit: math.ceil(len(system + prompt) / 4) + settings.max_tokens})
+
+
+# ------------------------------------------------------- OpenAI-compatible
+
+_THINKING = re.compile(r"^\s*<think>.*?</think>\s*", re.DOTALL)
+
+
+class OpenAICompatibleModelClient:
+    """A ``ModelClient`` over an OpenAI-compatible Chat Completions endpoint,
+    such as ASI:Cloud's.
+
+    Hosts that return a model's reasoning inline wrap it in ``<think>`` tags
+    ahead of the answer; that block is removed so only the answer is kept. A
+    ``content_filter`` finish raises ``ModelRefusedError``.
+    """
+
+    def __init__(self, settings: ModelSettings, client: Any = None) -> None:
+        self.provider = settings.provider
+        self.model = settings.model
+        self._settings = settings
+        if client is None:
+            openai = _sdk("openai", "openai")
+            options: dict[str, Any] = _api_key(settings.api_key_env) | dict(settings.options)
+            if settings.base_url:
+                options.setdefault("base_url", settings.base_url)
+            client = openai.OpenAI(**options)
+        self._client = client
+
+    def complete(self, prompt: str, *, system: str = "") -> ModelReply:
+        messages = [{"role": "system", "content": system}] if system else []
+        messages.append({"role": "user", "content": prompt})
+        response = self._client.chat.completions.create(
+            model=self.model, messages=messages, max_tokens=self._settings.max_tokens
+        )
+        choice = response.choices[0]
+        if choice.finish_reason == "content_filter":
+            raise ModelRefusedError(f"{self.model} reply was withheld by a content filter")
+        text = _THINKING.sub("", choice.message.content or "", count=1)
+        usage = response.usage
+        used = getattr(usage, "total_tokens", None) or (
+            (getattr(usage, "prompt_tokens", 0) or 0)
+            + (getattr(usage, "completion_tokens", 0) or 0)
+        )
+        model = getattr(response, "model", None) or self.model
+        return ModelReply(text=text, model=model, usage=Usage({self._settings.unit: used}))
+
+    def estimate(self, prompt: str, *, system: str = "") -> Usage:
+        return _estimate(self._settings, prompt, system)
 
 
 # ------------------------------------------------------------------- Gemini
@@ -307,6 +387,8 @@ def build_model(raw: Mapping[str, Any], *, client: Any = None, types: Any = None
             return AnthropicModelClient(settings, client)
         case "gemini":
             return GeminiModelClient(settings, client, types)
+        case "openai_compatible" | "asicloud":
+            return OpenAICompatibleModelClient(settings, client)
     made = resolve(settings.provider, group="impetus.models")(settings)
     if not isinstance(made, ModelClient):
         raise ConfigError(f"model provider {settings.provider!r} returned no ModelClient")
