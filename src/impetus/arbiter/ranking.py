@@ -57,14 +57,20 @@ class Rank:
     subject: str
 
     def key(self) -> tuple[object, ...]:
-        """Sorts best first."""
+        """Sort key, best first.
+
+        ``sorted`` puts smaller values first, and tuples compare field by field,
+        stopping at the first difference, so each field is one tier. Fields where
+        higher is better are negated; ``reverse=True`` can't be used instead
+        because it would flip every field, including the string tie-break.
+        """
         return (
-            -self.priority,
-            -self.threat,
-            self.slack_minutes,
-            -self.unlocks,
-            self.cost_share,
-            self.subject,
+            -self.priority,  # higher priority first
+            -self.threat,  # THREATENED (2), then CRITICAL (1), then NONE (0)
+            self.slack_minutes,  # less slack first; no deadline is inf, so last
+            -self.unlocks,  # more deliverables unlocked first
+            self.cost_share,  # cheaper first
+            self.subject,  # stable alphabetical tie-break
         )
 
 
