@@ -168,3 +168,6 @@ class MemoryGoalStore:
 
     def load_snapshot(self, snapshot_id: SnapshotId) -> Snapshot | None:
         return self._committed().snapshots.get(snapshot_id)
+
+    def events_for(self, goal_id: GoalId) -> Sequence[Event]:
+        return [e for e in self._committed().events.values() if e.goal_id == goal_id]

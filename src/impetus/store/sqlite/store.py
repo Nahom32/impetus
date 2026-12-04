@@ -466,6 +466,13 @@ class SQLiteGoalStore:
                 for row in conn.execute("SELECT * FROM decisions ORDER BY seq")
             ]
 
+    def events_for(self, goal_id: GoalId) -> Sequence[Event]:
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT body FROM events WHERE goal_id = ? ORDER BY seq", (goal_id,)
+            )
+            return [codec.decode_event(codec.loads(row["body"])) for row in rows]
+
     def load_snapshot(self, snapshot_id: SnapshotId) -> Snapshot | None:
         with self._read() as conn:
             row = conn.execute(

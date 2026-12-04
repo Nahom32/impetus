@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from impetus.core.budget import Allowance, Usage
-from impetus.core.ids import AttemptId, EventId, SnapshotId
+from impetus.core.ids import AttemptId, EventId, GoalId, SnapshotId
 from impetus.core.records import (
     Capability,
     Decision,
@@ -247,4 +247,8 @@ class GoalStore(Protocol):
 
     def load_snapshot(self, snapshot_id: SnapshotId) -> Snapshot | None:
         """A recorded snapshot, as of when it was first recorded."""
+        ...
+
+    def events_for(self, goal_id: GoalId) -> Sequence[Event]:
+        """Events naming the goal, in the order they were recorded."""
         ...

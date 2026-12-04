@@ -312,6 +312,18 @@ def test_has_event_sees_only_committed_events(store: GoalStore) -> None:
     assert not store.has_event(EventId("evt_2"))
 
 
+def test_events_for_a_goal_in_recording_order(store: GoalStore) -> None:
+    with store.transaction() as uow:
+        uow.record_event(event("evt_2", goal_id=A))
+        uow.record_event(event("evt_1", goal_id=B))
+        uow.record_event(event("evt_3"))
+    with store.transaction() as uow:
+        uow.record_event(outcome_event("evt_4"))
+    assert [e.id for e in store.events_for(A)] == ["evt_2", "evt_4"]
+    assert [e.id for e in store.events_for(B)] == ["evt_1"]
+    assert store.events_for(GoalId("ghost")) == []
+
+
 def test_rolled_back_event_can_be_recorded_again(store: GoalStore) -> None:
     def record_then_fail() -> None:
         with store.transaction() as uow:
