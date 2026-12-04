@@ -50,7 +50,7 @@ class UrgencyEstimator:
         slack = left - duration
         if not duration:
             if left <= self.margin:
-                return Urgency(Threat.THREATENED, slack, f"the deadline is in {span(left)}")
+                return Urgency(Threat.THREATENED, slack, f"is due in {span(left)}")
             return Urgency(Threat.NONE, slack, f"{span(left)} to the deadline")
         takes = f"takes {span(duration)}"
         if slack < timedelta(0):

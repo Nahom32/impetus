@@ -107,6 +107,22 @@ def test_rationale_names_the_deadline_consequence() -> None:
     )
 
 
+def test_each_alternative_keeps_the_consequence_of_delaying_it() -> None:
+    due = obj(deadline=NOW + timedelta(minutes=60))
+    urgent = proposal("validate runs", estimated_cost=Usage(minutes=45))
+    relaxed = proposal("tidy logs", estimated_cost=Usage(minutes=5))
+    unbounded = obj(id=ObjectiveId("obj_other"))
+    elsewhere = proposal("search papers", required_capability="search", objective_id=unbounded.id)
+    decision = decide(snapshot(objectives=(due, unbounded)), urgent, relaxed, elsewhere)
+    urgency = {str(a.subject): a.urgency for a in decision.alternatives}
+    assert urgency == {
+        urgent.dedup_key: "takes 45 min and the deadline is in 1 h;"
+        " delaying it by more than 15 min jeopardizes delivery",
+        relaxed.dedup_key: "takes 5 min, 1 h to the deadline",
+        elsewhere.dedup_key: "",  # no deadline, so nothing to lose by waiting
+    }
+
+
 def test_budgets_at_decision_time_are_recorded() -> None:
     decision = decide(snapshot(objectives=(obj(),)), proposal())
     assert dict(decision.budgets) == {OBJ: BUDGET}

@@ -23,6 +23,7 @@ from impetus.core.ids import (
     GoalId,
     JobId,
     ObjectiveId,
+    SnapshotId,
     dedup_key,
 )
 from impetus.core.lifecycle import (
@@ -554,6 +555,8 @@ class Alternative:
     reason: str
     eligible: bool = True
     """Whether it passed admission; an eligible alternative was ranked lower."""
+    urgency: str = ""
+    """The consequence of delaying it, from the urgency estimate; empty without a deadline."""
 
     def __post_init__(self) -> None:
         _require_text("reason", self.reason)
@@ -575,6 +578,8 @@ class Decision:
     goal_id: GoalId | None = None
     objective_id: ObjectiveId | None = None
     alternatives: tuple[Alternative, ...] = ()
+    snapshot_id: SnapshotId | None = None
+    """The recorded state the decision was made from."""
 
     def __post_init__(self) -> None:
         _require_text("rationale", self.rationale)

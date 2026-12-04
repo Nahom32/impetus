@@ -6,7 +6,15 @@ import pytest
 
 from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.clock import ManualClock
-from impetus.core.ids import AttemptId, DecisionId, DedupKey, EventId, GoalId, ObjectiveId
+from impetus.core.ids import (
+    AttemptId,
+    DecisionId,
+    DedupKey,
+    EventId,
+    GoalId,
+    ObjectiveId,
+    SnapshotId,
+)
 from impetus.core.lifecycle import ClosureReason, GoalState, LifecycleError
 from impetus.core.protocols import ConflictError, GoalStore, StoreError, UnitOfWork
 from impetus.core.records import (
@@ -304,6 +312,18 @@ def test_has_event_sees_only_committed_events(store: GoalStore) -> None:
     assert not store.has_event(EventId("evt_2"))
 
 
+def test_events_for_a_goal_in_recording_order(store: GoalStore) -> None:
+    with store.transaction() as uow:
+        uow.record_event(event("evt_2", goal_id=A))
+        uow.record_event(event("evt_1", goal_id=B))
+        uow.record_event(event("evt_3"))
+    with store.transaction() as uow:
+        uow.record_event(outcome_event("evt_4"))
+    assert [e.id for e in store.events_for(A)] == ["evt_2", "evt_4"]
+    assert [e.id for e in store.events_for(B)] == ["evt_1"]
+    assert store.events_for(GoalId("ghost")) == []
+
+
 def test_rolled_back_event_can_be_recorded_again(store: GoalStore) -> None:
     def record_then_fail() -> None:
         with store.transaction() as uow:
@@ -372,7 +392,12 @@ def test_decisions_round_trip_in_order(store: GoalStore) -> None:
     first = decision(
         alternatives=(
             Alternative(subject=A, selected=True, reason="unblocks the comparison"),
-            Alternative(subject=DedupKey("dk_x"), selected=False, reason="out of scope"),
+            Alternative(
+                subject=DedupKey("dk_x"),
+                selected=False,
+                reason="out of scope",
+                urgency="takes 45 min and the deadline is in 1 h",
+            ),
         )
     )
     second = decision(
@@ -390,6 +415,61 @@ def test_duplicate_decision_refused(store: GoalStore) -> None:
         uow.record_decision(decision())
     with pytest.raises(ConflictError), store.transaction() as uow:
         uow.record_decision(decision())
+
+
+# ------------------------------------------------------------------ snapshots
+
+
+def test_a_recorded_snapshot_loads_back_with_its_records(
+    store: GoalStore, clock: ManualClock
+) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        walk(uow, uow.snapshot().goal(A), GoalState.READY)
+        taken = uow.snapshot()
+        snapshot_id = uow.record_snapshot(taken)
+    clock.advance(timedelta(minutes=5))
+    with store.transaction() as uow:
+        walk(uow, uow.snapshot().goal(A), GoalState.ACTIVE)
+
+    loaded = store.load_snapshot(snapshot_id)
+    assert loaded is not None
+    assert loaded.taken_at == NOW
+    assert dict(loaded.goals) == dict(taken.goals)
+    assert loaded.goal(A).state is GoalState.READY
+    assert dict(loaded.objectives) == dict(taken.objectives)
+    assert store.load_snapshot(SnapshotId("snap_unknown")) is None
+
+
+def test_the_same_state_is_recorded_once(store: GoalStore, clock: ManualClock) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        first = uow.record_snapshot(uow.snapshot())
+    clock.advance(timedelta(minutes=5))
+    with store.transaction() as uow:
+        again = uow.record_snapshot(uow.snapshot())
+        walk(uow, uow.snapshot().goal(A), GoalState.READY)
+        changed = uow.record_snapshot(uow.snapshot())
+    assert again == first
+    assert changed != first
+    loaded = store.load_snapshot(first)
+    assert loaded is not None
+    assert loaded.taken_at == NOW  # as first recorded
+
+
+def test_a_decision_keeps_its_snapshot_reference(store: GoalStore) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        snapshot_id = uow.record_snapshot(uow.snapshot())
+        uow.record_decision(decision(snapshot_id=snapshot_id))
+    [recorded] = store.decisions()
+    assert recorded.snapshot_id == snapshot_id
+
+
+def test_a_decision_citing_an_unrecorded_snapshot_is_refused(store: GoalStore) -> None:
+    seeded(store, "a")
+    with pytest.raises(StoreError, match="unrecorded snapshot"), store.transaction() as uow:
+        uow.record_decision(decision(snapshot_id=SnapshotId("snap_missing")))
 
 
 def test_decision_for_unknown_goal_refused(store: GoalStore) -> None:

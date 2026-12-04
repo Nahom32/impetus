@@ -10,10 +10,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 
 from impetus.core.clock import SystemClock
-from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId, ObjectiveId
+from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId, ObjectiveId, SnapshotId
 from impetus.core.protocols import Clock, StoreError
 from impetus.core.records import Decision, DispatchRequest, Event, Goal, Objective
 from impetus.core.snapshot import Snapshot
+from impetus.store import codec
 from impetus.store.base import (
     check_decision_references,
     check_dispatch_references,
@@ -31,6 +32,7 @@ class _State:
     events: dict[EventId, Event] = field(default_factory=dict)
     decisions: dict[DecisionId, Decision] = field(default_factory=dict)
     dispatches: dict[AttemptId, DispatchRequest] = field(default_factory=dict)
+    snapshots: dict[SnapshotId, Snapshot] = field(default_factory=dict)
 
     def copy(self) -> "_State":
         return _State(
@@ -39,6 +41,7 @@ class _State:
             dict(self.events),
             dict(self.decisions),
             dict(self.dispatches),
+            dict(self.snapshots),
         )
 
     def snapshot(self, clock: Clock) -> Snapshot:
@@ -88,6 +91,12 @@ class MemoryUnitOfWork:
         check_goal_uniqueness(goal, goals=state.goals)
         state.goals[goal.id] = goal
 
+    def record_snapshot(self, snapshot: Snapshot) -> SnapshotId:
+        state = self._live()
+        snapshot_id = codec.snapshot_id(codec.encode_snapshot(snapshot))
+        state.snapshots.setdefault(snapshot_id, snapshot)
+        return snapshot_id
+
     def record_decision(self, decision: Decision) -> None:
         state = self._live()
         check_decision_references(
@@ -95,6 +104,7 @@ class MemoryUnitOfWork:
             decisions=state.decisions,
             goals=state.goals,
             objectives=state.objectives,
+            snapshots=state.snapshots,
         )
         state.decisions[decision.id] = decision
 
@@ -155,3 +165,9 @@ class MemoryGoalStore:
 
     def decisions(self) -> Sequence[Decision]:
         return list(self._committed().decisions.values())
+
+    def load_snapshot(self, snapshot_id: SnapshotId) -> Snapshot | None:
+        return self._committed().snapshots.get(snapshot_id)
+
+    def events_for(self, goal_id: GoalId) -> Sequence[Event]:
+        return [e for e in self._committed().events.values() if e.goal_id == goal_id]
