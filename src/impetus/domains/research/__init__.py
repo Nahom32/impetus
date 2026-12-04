@@ -9,12 +9,14 @@ Load it with::
 It contributes skills (run, rerun, validate, paper search, and extending the
 comparison, which needs approval), motives that plan the runs, validate while
 waiting, recheck, defer extra explainers, and propose corrective reruns, the
-and the built-in check that results agree on the evaluation split.
+built-in check that results agree on the evaluation split, and completion
+checks for runs and for the comparison as a whole.
 """
 
 from collections.abc import Mapping
 from typing import Any
 
+from impetus.domains.research.checks import ComparisonReady, ResultRecorded
 from impetus.domains.research.motives import (
     ComparisonProgress,
     CorrectiveRerun,
@@ -43,6 +45,8 @@ def pack(options: Mapping[str, Any]) -> DomainPack:
                 estimated_cost=settings.validate_cost,
             ),
         ),
+        completion=ResultRecorded(settings),
+        delivery=ComparisonReady(settings),
     )
 
 

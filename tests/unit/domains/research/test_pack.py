@@ -42,6 +42,8 @@ def test_loads_from_configuration() -> None:
         "plan_comparison",
     ]
     assert all(isinstance(m, Motive) for m in runtime.domain.motives)
+    assert runtime.domain.completion is not None
+    assert runtime.domain.delivery is not None
 
 
 def test_settings() -> None:
