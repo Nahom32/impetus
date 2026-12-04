@@ -112,14 +112,15 @@ _PATHS = {
 }
 
 
-def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
+def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD, **objective_fields: Any) -> None:
     """Store the objective and ``goals`` as given, walking each up from Candidate.
 
     The objective's budget has ``reserved`` already reserved, which should match
-    the allowances the goals hold.
+    the allowances the goals hold; ``objective_fields`` override its other fields.
     """
+    budget = Budget(limit=Usage(gpu_hours=10), reserved=reserved)
     with store.transaction() as uow:
-        uow.save_objective(objective(budget=Budget(limit=Usage(gpu_hours=10), reserved=reserved)))
+        uow.save_objective(objective(**({"budget": budget} | objective_fields)))
         for target in goals:
             uow.save_goal(
                 goal(

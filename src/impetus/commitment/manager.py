@@ -6,29 +6,33 @@ work, so it commits together or not at all.
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
+from datetime import datetime
 
 from impetus.commitment.reservations import reserve
+from impetus.commitment.session import Session, Transition
+from impetus.commitment.stopping import (
+    CompletionCheck,
+    LatestAttemptSucceeded,
+    close_open_goals,
+    conclude,
+    expire_overdue,
+    latest_final,
+)
 from impetus.commitment.wake import block, suspend
-from impetus.core.ids import DedupKey, GoalId, ObjectiveId, attempt_id, new_goal_id
-from impetus.core.lifecycle import GoalState
+from impetus.core.ids import DedupKey, GoalId, attempt_id, new_goal_id
+from impetus.core.lifecycle import OPEN_STATES, ClosureReason, GoalState
 from impetus.core.protocols import UnitOfWork
 from impetus.core.records import (
+    ConclusionKind,
     Decision,
     DecisionAction,
     DispatchRequest,
+    Event,
+    EventKind,
     Goal,
-    Objective,
     Proposal,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class Transition:
-    goal_id: GoalId
-    source: GoalState | None
-    """None for a newly adopted goal."""
-    target: GoalState
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,41 +45,80 @@ class Commitment:
     dispatch: DispatchRequest | None = None
 
 
-@dataclass
-class _Session:
-    """Reads the unit of work's current state and records every change made."""
-
-    uow: UnitOfWork
-    transitions: list[Transition] = field(default_factory=list)
-
-    def goal(self, goal_id: GoalId) -> Goal:
-        return self.uow.snapshot().goal(goal_id)
-
-    def objective(self, objective_id: ObjectiveId) -> Objective:
-        return self.uow.snapshot().objective(objective_id)
-
-    def save(self, goal: Goal) -> Goal:
-        previous = self.uow.snapshot().goals.get(goal.id)
-        self.uow.save_goal(goal)
-        if previous is None or previous.state is not goal.state:
-            source = None if previous is None else previous.state
-            self.transitions.append(Transition(goal.id, source, goal.state))
-        return goal
-
-    def save_both(self, objective: Objective, goal: Goal) -> Goal:
-        self.uow.save_objective(objective)
-        return self.save(goal)
-
-
 class CommitmentManager:
-    def __init__(self, *, new_goal_id: Callable[[], GoalId] = new_goal_id) -> None:
+    """Applies decisions, reviews the active goal, and handles cancellations.
+
+    ``completion`` decides when a goal's evidence shows it is done (by default,
+    when its latest attempt succeeded). A goal that has not passed after
+    ``max_attempts`` attempts is closed as failed.
+    """
+
+    def __init__(
+        self,
+        *,
+        completion: CompletionCheck | None = None,
+        max_attempts: int = 3,
+        new_goal_id: Callable[[], GoalId] = new_goal_id,
+    ) -> None:
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        self._completion = completion or LatestAttemptSucceeded()
+        self._max_attempts = max_attempts
         self._new_goal_id = new_goal_id
+
+    # ------------------------------------------------------------------ review
+
+    def review(self, uow: UnitOfWork, now: datetime) -> list[Transition]:
+        """Bring goals up to date with what has happened, before the next decision.
+
+        The active goal becomes Satisfied once its completion check passes, or
+        Closed as failed once its attempts are used up without passing.
+        Objectives whose deadline has passed expire.
+        """
+        session = Session(uow)
+        active = uow.snapshot().active_goal
+        if active is not None:
+            self._settle_active(session, active)
+        expire_overdue(session, now)
+        return session.transitions
+
+    def _settle_active(self, session: Session, goal: Goal) -> None:
+        latest = latest_final(session, goal)
+        if latest is None:
+            return
+        if self._completion.passed(goal, latest, session.uow.snapshot()):
+            session.finish(goal, GoalState.SATISFIED)
+        elif goal.attempts >= self._max_attempts:
+            note = f"{goal.attempts} attempt(s) did not pass; the last {latest.status}"
+            session.finish(goal, GoalState.CLOSED, reason=ClosureReason.FAILED, note=note)
+
+    # ------------------------------------------------------------ cancellation
+
+    def cancel(self, uow: UnitOfWork, event: Event) -> list[Transition]:
+        """Close what a cancellation names: one goal, or a whole objective."""
+        if event.kind is not EventKind.CANCELLATION:
+            raise ValueError(f"{event.id} is a {event.kind} event, not a cancellation")
+        session = Session(uow)
+        snapshot = uow.snapshot()
+        note = str(event.payload.get("reason", "cancelled"))
+        if event.goal_id is not None:
+            goal = snapshot.goals.get(event.goal_id)
+            if goal is not None and goal.state in OPEN_STATES:
+                session.finish(goal, GoalState.CLOSED, reason=ClosureReason.CANCELLED, note=note)
+            return session.transitions
+        objective = snapshot.objectives.get(event.objective_id) if event.objective_id else None
+        if objective is not None and not objective.concluded:
+            close_open_goals(session, objective.id, ClosureReason.CANCELLED, default_note=note)
+            conclude(
+                session, objective.id, ConclusionKind.CANCELLED, at=event.occurred_at, note=note
+            )
+        return session.transitions
 
     def apply(
         self, uow: UnitOfWork, decision: Decision, proposals: Sequence[Proposal] = ()
     ) -> Commitment:
         """Carry out ``decision``; ``proposals`` are those it was made from."""
-        session = _Session(uow)
+        session = Session(uow)
         _fold_into_open_goals(session, proposals)
         adopted = self._adopt(session, decision, proposals)
         start: Goal | None = None
@@ -88,8 +131,18 @@ class CommitmentManager:
                 start = self._continue(session, decision.goal_id)
             case DecisionAction.WAIT:
                 _block_active_if_waiting_on_jobs(session)
-            case _:
-                pass
+            case DecisionAction.DELIVER:
+                assert decision.objective_id is not None
+                conclude(
+                    session,
+                    decision.objective_id,
+                    ConclusionKind.DELIVERED,
+                    at=decision.decided_at,
+                    note=decision.rationale,
+                )
+            case DecisionAction.DELIVER_PARTIAL:
+                assert decision.objective_id is not None
+                _deliver_partially(session, decision, proposals)
         uow.record_decision(decision)  # before the request, which cites it
         request = None if start is None else _request(session, decision, start)
         return Commitment(decision, tuple(adopted), tuple(session.transitions), request)
@@ -97,7 +150,7 @@ class CommitmentManager:
     # ---------------------------------------------------------------- adoption
 
     def _adopt(
-        self, session: _Session, decision: Decision, proposals: Sequence[Proposal]
+        self, session: Session, decision: Decision, proposals: Sequence[Proposal]
     ) -> list[GoalId]:
         """Adopt every admitted proposal: the selected one under the decision's
         goal ID, the others under fresh IDs. Excluded proposals are not adopted."""
@@ -121,7 +174,7 @@ class CommitmentManager:
 
     # ---------------------------------------------------------------- dispatch
 
-    def _dispatch(self, session: _Session, decision: Decision, goal_id: GoalId) -> Goal | None:
+    def _dispatch(self, session: Session, decision: Decision, goal_id: GoalId) -> Goal | None:
         """Make ``goal_id`` the active goal, setting the current one aside first.
 
         Returns the goal if a new attempt should start: always when it was just
@@ -143,12 +196,19 @@ class CommitmentManager:
         if target.state is GoalState.READY:
             objective, allowance = reserve(session.objective(target.objective_id), target)
             activated = target.transition(GoalState.ACTIVE, allowance=allowance)
-            return session.save_both(objective, activated)
+            session.save_both(objective, activated)
+            if self._completion.passed(
+                activated, latest_final(session, activated), session.uow.snapshot()
+            ):
+                # e.g. woken after its job succeeded: already done, nothing to send
+                session.finish(activated, GoalState.SATISFIED)
+                return None
+            return activated
         if target.state is not GoalState.ACTIVE:
             raise ValueError(f"cannot dispatch goal {goal_id}: it is {target.state}")
         return self._continue(session, goal_id)
 
-    def _continue(self, session: _Session, goal_id: GoalId) -> Goal | None:
+    def _continue(self, session: Session, goal_id: GoalId) -> Goal | None:
         """Keep the active goal; start another attempt once the last has finished."""
         goal = session.goal(goal_id)
         if goal.state is not GoalState.ACTIVE:
@@ -159,7 +219,38 @@ class CommitmentManager:
         return session.save_both(objective, replace(goal, allowance=allowance))
 
 
-def _in_flight(session: _Session, goal: Goal) -> bool:
+def _deliver_partially(session: Session, decision: Decision, proposals: Sequence[Proposal]) -> None:
+    """Close the objective's open goals and record what was left unresolved."""
+    assert decision.objective_id is not None
+    outcomes = {p.dedup_key: p.target_outcome for p in proposals}
+    snapshot = session.uow.snapshot()
+    unresolved: dict[str, str] = {}
+    for alternative in decision.alternatives:
+        if alternative.eligible:
+            continue
+        goal = snapshot.goals.get(GoalId(alternative.subject))
+        if goal is not None and goal.objective_id != decision.objective_id:
+            continue
+        outcome = goal.target_outcome if goal else outcomes.get(DedupKey(alternative.subject))
+        unresolved[alternative.subject] = f"{outcome or alternative.subject}: {alternative.reason}"
+    close_open_goals(
+        session,
+        decision.objective_id,
+        ClosureReason.PARTIAL_DELIVERY,
+        notes=unresolved,
+        default_note="objective delivered partially",
+    )
+    conclude(
+        session,
+        decision.objective_id,
+        ConclusionKind.PARTIAL,
+        at=decision.decided_at,
+        note=decision.rationale,
+        unresolved=tuple(unresolved.values()),
+    )
+
+
+def _in_flight(session: Session, goal: Goal) -> bool:
     """Whether the goal's latest attempt has yet to report a final outcome."""
     if goal.attempts == 0:
         return False
@@ -167,7 +258,7 @@ def _in_flight(session: _Session, goal: Goal) -> bool:
     return not any(e.outcome is not None and e.outcome.is_final for e in reports)
 
 
-def _request(session: _Session, decision: Decision, goal: Goal) -> DispatchRequest:
+def _request(session: Session, decision: Decision, goal: Goal) -> DispatchRequest:
     """Start the goal's next attempt with a durable dispatch request.
 
     The request commits with the decision and transitions. The execution
@@ -188,7 +279,7 @@ def _request(session: _Session, decision: Decision, goal: Goal) -> DispatchReque
 
 
 def _set_aside(
-    session: _Session, goal: Goal, *, interrupted_by: GoalId, reason: str, decision: Decision
+    session: Session, goal: Goal, *, interrupted_by: GoalId, reason: str, decision: Decision
 ) -> None:
     """A goal waiting on its own jobs is blocked on them; otherwise it is suspended."""
     objective = session.objective(goal.objective_id)
@@ -201,7 +292,7 @@ def _set_aside(
     session.save_both(objective, moved)
 
 
-def _block_active_if_waiting_on_jobs(session: _Session) -> None:
+def _block_active_if_waiting_on_jobs(session: Session) -> None:
     """Free the foreground while the active goal waits on its jobs."""
     current = session.uow.snapshot().active_goal
     if current is not None and current.outstanding_jobs:
@@ -209,7 +300,7 @@ def _block_active_if_waiting_on_jobs(session: _Session) -> None:
         session.save_both(objective, blocked)
 
 
-def _fold_into_open_goals(session: _Session, proposals: Sequence[Proposal]) -> None:
+def _fold_into_open_goals(session: Session, proposals: Sequence[Proposal]) -> None:
     """Add new evidence and deliverables from proposals to the goals they match."""
     for proposal in proposals:
         goal = session.uow.snapshot().open_goal_for(proposal.dedup_key)

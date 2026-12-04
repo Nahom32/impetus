@@ -2,7 +2,8 @@
 
 import pytest
 
-from impetus.commitment.manager import CommitmentManager, Transition
+from impetus.commitment.manager import CommitmentManager
+from impetus.commitment.session import Transition
 from impetus.core.budget import Allowance, BudgetExceededError, Usage
 from impetus.core.ids import AttemptId, EventId, GoalId, JobId, attempt_id
 from impetus.core.lifecycle import GoalState
