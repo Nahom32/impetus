@@ -1,0 +1,82 @@
+"""Urgency: does delaying this work threaten its objective's deadline?
+
+A useful urgency estimate names a consequence. If validation takes 45 minutes
+and the report is due in an hour, delaying it by more than 15 minutes
+jeopardizes delivery; the estimate says exactly that, so the decision trace can
+preserve the reasoning.
+
+How long work takes is read from its cost estimate, in ``duration_resource``
+(minutes by default), so durations live alongside other estimated costs.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import IntEnum
+
+from impetus.core.budget import Usage
+from impetus.core.records import Objective
+
+
+class Threat(IntEnum):
+    """Ordered so that a higher value ranks first."""
+
+    NONE = 0
+    """No deadline, or plenty of slack."""
+    CRITICAL = 1
+    """Cannot finish before the deadline even if started now."""
+    THREATENED = 2
+    """Can still finish in time, but only if started soon."""
+
+
+@dataclass(frozen=True, slots=True)
+class Urgency:
+    threat: Threat
+    slack: timedelta | None
+    """Time left before the deadline after the work is done; None without a deadline."""
+    consequence: str
+
+
+@dataclass(frozen=True, slots=True)
+class UrgencyEstimator:
+    margin: timedelta = timedelta(minutes=30)
+    """Slack at or below which delay threatens the deadline."""
+    duration_resource: str = "minutes"
+
+    def estimate(self, objective: Objective, cost: Usage, now: datetime) -> Urgency:
+        if objective.deadline is None:
+            return Urgency(Threat.NONE, None, "no deadline")
+        left = objective.deadline - now
+        duration = timedelta(minutes=cost[self.duration_resource])
+        slack = left - duration
+        if not duration:
+            if left <= self.margin:
+                return Urgency(Threat.THREATENED, slack, f"the deadline is in {span(left)}")
+            return Urgency(Threat.NONE, slack, f"{span(left)} to the deadline")
+        takes = f"takes {span(duration)}"
+        if slack < timedelta(0):
+            return Urgency(
+                Threat.CRITICAL,
+                slack,
+                f"{takes} but only {span(left)} remain before the deadline;"
+                " it cannot finish in time",
+            )
+        if slack <= self.margin:
+            return Urgency(
+                Threat.THREATENED,
+                slack,
+                f"{takes} and the deadline is in {span(left)};"
+                f" delaying it by more than {span(slack)} jeopardizes delivery",
+            )
+        return Urgency(Threat.NONE, slack, f"{takes}, {span(left)} to the deadline")
+
+
+def span(delta: timedelta) -> str:
+    """A duration in words: "45 min", "2 h 5 min", "3 days"."""
+    minutes = max(round(delta.total_seconds() / 60), 0)
+    days, minutes = divmod(minutes, 24 * 60)
+    hours, minutes = divmod(minutes, 60)
+    if days:
+        return f"{days} day{'s' if days != 1 else ''}" + (f" {hours} h" if hours else "")
+    if hours:
+        return f"{hours} h" + (f" {minutes} min" if minutes else "")
+    return f"{minutes} min"
