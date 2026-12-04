@@ -15,7 +15,8 @@ the commitment manager adopts the proposal under that ID. The selected
 alternative's subject is the proposal's dedup key, so the manager can find it.
 
 Every candidate becomes an ``Alternative`` with the reason it was chosen,
-ranked lower, or excluded; together with the budgets this is the decision trace.
+ranked lower, or excluded, and, when its objective has a deadline, the
+consequence of delaying it; together with the budgets this is the decision trace.
 """
 
 from collections.abc import Callable, Sequence
@@ -184,14 +185,23 @@ class RuleArbiter:
         alternatives = []
         for a in sorted(assessed, key=lambda a: str(a.candidate.subject)):
             subject = a.candidate.subject
+            urgency = "" if a.urgency.slack is None else a.urgency.consequence
             if a is selected:
                 alternatives.append(
-                    Alternative(subject=subject, selected=True, reason=choice.rationale)
+                    Alternative(
+                        subject=subject, selected=True, reason=choice.rationale, urgency=urgency
+                    )
                 )
             elif not a.verdict.admitted:
                 reason = "; ".join(a.verdict.reasons)
                 alternatives.append(
-                    Alternative(subject=subject, selected=False, reason=reason, eligible=False)
+                    Alternative(
+                        subject=subject,
+                        selected=False,
+                        reason=reason,
+                        eligible=False,
+                        urgency=urgency,
+                    )
                 )
             else:
                 if choice.switch is not None and not choice.switch.switch and a is ranked[0]:
@@ -199,7 +209,9 @@ class RuleArbiter:
                 else:
                     assert leader is not None
                     reason = f"ranked lower: {self._ranker.explain(leader, a)}"
-                alternatives.append(Alternative(subject=subject, selected=False, reason=reason))
+                alternatives.append(
+                    Alternative(subject=subject, selected=False, reason=reason, urgency=urgency)
+                )
         alternatives.extend(
             Alternative(subject=w.goal.id, selected=False, reason=w.reason, eligible=False)
             for w in waiting
