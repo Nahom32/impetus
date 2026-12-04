@@ -18,6 +18,8 @@ DecisionId = NewType("DecisionId", str)
 JobId = NewType("JobId", str)
 """An identifier assigned by an external executor; never generated here."""
 DedupKey = NewType("DedupKey", str)
+SnapshotId = NewType("SnapshotId", str)
+"""Names a recorded snapshot by its content, so the same state always has the same ID."""
 
 _WHITESPACE = re.compile(r"\s+")
 

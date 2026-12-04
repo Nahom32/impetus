@@ -8,7 +8,7 @@ either way a violating write raises ``StoreError`` immediately.
 
 from collections.abc import Container, Mapping
 
-from impetus.core.ids import DecisionId, GoalId, ObjectiveId
+from impetus.core.ids import DecisionId, GoalId, ObjectiveId, SnapshotId
 from impetus.core.lifecycle import OPEN_STATES, GoalState, check_transition
 from impetus.core.protocols import ConflictError, StoreError
 from impetus.core.records import Decision, DispatchRequest, Goal
@@ -65,6 +65,7 @@ def check_decision_references(
     decisions: Container[DecisionId],
     goals: Container[GoalId],
     objectives: Container[ObjectiveId],
+    snapshots: Container[SnapshotId],
 ) -> None:
     if decision.id in decisions:
         raise ConflictError(f"decision {decision.id} already recorded")
@@ -72,6 +73,8 @@ def check_decision_references(
         raise StoreError(f"decision {decision.id} names unknown goal {decision.goal_id}")
     if decision.objective_id is not None and decision.objective_id not in objectives:
         raise StoreError(f"decision {decision.id} names unknown objective {decision.objective_id}")
+    if decision.snapshot_id is not None and decision.snapshot_id not in snapshots:
+        raise StoreError(f"decision {decision.id} cites unrecorded snapshot {decision.snapshot_id}")
 
 
 def check_new_dispatch(request: DispatchRequest, *, existing: DispatchRequest | None) -> None:

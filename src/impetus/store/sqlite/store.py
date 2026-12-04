@@ -13,7 +13,15 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from impetus.core.clock import SystemClock
-from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId, JobId, ObjectiveId
+from impetus.core.ids import (
+    AttemptId,
+    DecisionId,
+    EventId,
+    GoalId,
+    JobId,
+    ObjectiveId,
+    SnapshotId,
+)
 from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.protocols import Clock, ConflictError, StoreError
 from impetus.core.records import (
@@ -142,7 +150,7 @@ def _load_dispatch(conn: sqlite3.Connection, attempt_id: AttemptId) -> DispatchR
 
 
 def _decode_decision(row: sqlite3.Row) -> Decision:
-    goal_id, objective_id = row["goal_id"], row["objective_id"]
+    goal_id, objective_id, snapshot_id = row["goal_id"], row["objective_id"], row["snapshot_id"]
     return Decision(
         id=DecisionId(row["id"]),
         trigger=EventId(row["trigger_id"]),
@@ -153,6 +161,7 @@ def _decode_decision(row: sqlite3.Row) -> Decision:
         goal_id=None if goal_id is None else GoalId(goal_id),
         objective_id=None if objective_id is None else ObjectiveId(objective_id),
         alternatives=tuple(codec.decode_alternative(a) for a in codec.loads(row["alternatives"])),
+        snapshot_id=None if snapshot_id is None else SnapshotId(snapshot_id),
     )
 
 
@@ -297,15 +306,35 @@ class SQLiteUnitOfWork:
             [(job, goal.id) for job in sorted(goal.outstanding_jobs)],
         )
 
+    def record_snapshot(self, snapshot: Snapshot) -> SnapshotId:
+        conn = self._live()
+        body = codec.encode_snapshot(snapshot)
+        snapshot_id = codec.snapshot_id(body)
+        conn.execute(
+            "INSERT INTO snapshots (id, taken_at, body) VALUES (?, ?, ?)"
+            " ON CONFLICT (id) DO NOTHING",
+            (snapshot_id, codec.encode_time(snapshot.taken_at), codec.dumps(body)),
+        )
+        return snapshot_id
+
     def record_decision(self, decision: Decision) -> None:
         conn = self._live()
         if conn.execute("SELECT 1 FROM decisions WHERE id = ?", (decision.id,)).fetchone():
             raise ConflictError(f"decision {decision.id} already recorded")
+        if (
+            decision.snapshot_id is not None
+            and not conn.execute(
+                "SELECT 1 FROM snapshots WHERE id = ?", (decision.snapshot_id,)
+            ).fetchone()
+        ):
+            raise StoreError(
+                f"decision {decision.id} cites unrecorded snapshot {decision.snapshot_id}"
+            )
         with _constraints():
             conn.execute(
                 "INSERT INTO decisions (id, trigger_id, action, goal_id, objective_id,"
-                " decided_at, rationale, budgets, alternatives)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " decided_at, rationale, budgets, alternatives, snapshot_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     decision.id,
                     decision.trigger,
@@ -316,6 +345,7 @@ class SQLiteUnitOfWork:
                     decision.rationale,
                     codec.dumps(codec.encode_budgets(decision.budgets)),
                     codec.dumps([codec.encode_alternative(a) for a in decision.alternatives]),
+                    decision.snapshot_id,
                 ),
             )
 
@@ -435,3 +465,14 @@ class SQLiteGoalStore:
                 _decode_decision(row)
                 for row in conn.execute("SELECT * FROM decisions ORDER BY seq")
             ]
+
+    def load_snapshot(self, snapshot_id: SnapshotId) -> Snapshot | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT taken_at, body FROM snapshots WHERE id = ?", (snapshot_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return codec.decode_snapshot(
+            codec.loads(row["body"]), taken_at=codec.decode_time(row["taken_at"])
+        )

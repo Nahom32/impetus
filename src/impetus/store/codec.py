@@ -8,22 +8,34 @@ mappings, so lists and tuples compare equal after a round trip). Anything that
 is not JSON-serializable is refused.
 """
 
+import hashlib
 import json
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, cast
 
 from impetus.core.budget import Allowance, Budget, Usage
-from impetus.core.ids import AttemptId, DedupKey, EventId, GoalId, JobId, ObjectiveId
+from impetus.core.ids import (
+    AttemptId,
+    DedupKey,
+    EventId,
+    GoalId,
+    JobId,
+    ObjectiveId,
+    SnapshotId,
+)
+from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.records import (
     Alternative,
     Authority,
     AuthorityKind,
+    Checkpoint,
     Conclusion,
     ConclusionKind,
     Event,
     EventKind,
     Evidence,
+    Goal,
     Objective,
     Outcome,
     OutcomeStatus,
@@ -34,6 +46,7 @@ from impetus.core.records import (
     WakeOnGoal,
     WakeOnJob,
 )
+from impetus.core.snapshot import Snapshot
 
 type JSON = dict[str, Any]
 
@@ -321,6 +334,7 @@ def encode_alternative(alternative: Alternative) -> JSON:
         "selected": alternative.selected,
         "reason": alternative.reason,
         "eligible": alternative.eligible,
+        "urgency": alternative.urgency,
     }
 
 
@@ -331,4 +345,96 @@ def decode_alternative(data: JSON) -> Alternative:
         selected=data["selected"],
         reason=data["reason"],
         eligible=data.get("eligible", True),
+        urgency=data.get("urgency", ""),
     )
+
+
+# ------------------------------------------------------------------------ goals
+
+
+def encode_checkpoint(checkpoint: Checkpoint) -> JSON:
+    return {
+        "summary": checkpoint.summary,
+        "saved_at": encode_time(checkpoint.saved_at),
+        "data": encode_mapping(checkpoint.data),
+    }
+
+
+def decode_checkpoint(data: JSON) -> Checkpoint:
+    return Checkpoint(
+        summary=data["summary"], saved_at=decode_time(data["saved_at"]), data=data["data"]
+    )
+
+
+def encode_goal(goal: Goal) -> JSON:
+    return {
+        "id": goal.id,
+        "objective_id": goal.objective_id,
+        "target_outcome": goal.target_outcome,
+        "success_check": goal.success_check,
+        "required_capability": goal.required_capability,
+        "estimated_cost": encode_usage(goal.estimated_cost),
+        "state": goal.state.value,
+        "dependencies": sorted(goal.dependencies),
+        "evidence": [encode_evidence(e) for e in goal.evidence],
+        "unlocks": sorted(goal.unlocks),
+        "allowance": None if goal.allowance is None else encode_usage(goal.allowance.amount),
+        "checkpoint": None if goal.checkpoint is None else encode_checkpoint(goal.checkpoint),
+        "wake_conditions": [encode_wake_condition(w) for w in goal.wake_conditions],
+        "outstanding_jobs": sorted(goal.outstanding_jobs),
+        "attempts": goal.attempts,
+        "closure_reason": None if goal.closure_reason is None else goal.closure_reason.value,
+        "closure_note": goal.closure_note,
+    }
+
+
+def decode_goal(data: JSON) -> Goal:
+    goal_id = GoalId(data["id"])
+    allowance, checkpoint, reason = data["allowance"], data["checkpoint"], data["closure_reason"]
+    return Goal(
+        id=goal_id,
+        objective_id=ObjectiveId(data["objective_id"]),
+        target_outcome=data["target_outcome"],
+        success_check=data["success_check"],
+        required_capability=data["required_capability"],
+        estimated_cost=decode_usage(data["estimated_cost"]),
+        state=GoalState(data["state"]),
+        dependencies=frozenset(GoalId(d) for d in data["dependencies"]),
+        evidence=tuple(decode_evidence(e) for e in data["evidence"]),
+        unlocks=frozenset(data["unlocks"]),
+        allowance=None
+        if allowance is None
+        else Allowance(goal_id=goal_id, amount=decode_usage(allowance)),
+        checkpoint=None if checkpoint is None else decode_checkpoint(checkpoint),
+        wake_conditions=tuple(decode_wake_condition(w) for w in data["wake_conditions"]),
+        outstanding_jobs=frozenset(JobId(j) for j in data["outstanding_jobs"]),
+        attempts=data["attempts"],
+        closure_reason=None if reason is None else ClosureReason(reason),
+        closure_note=data["closure_note"],
+    )
+
+
+# -------------------------------------------------------------------- snapshots
+
+
+def encode_snapshot(snapshot: Snapshot) -> JSON:
+    """The snapshot's records, without ``taken_at``: equal states encode equally."""
+    return {
+        "objectives": [
+            encode_objective(o) for o in sorted(snapshot.objectives.values(), key=lambda o: o.id)
+        ],
+        "goals": [encode_goal(g) for g in sorted(snapshot.goals.values(), key=lambda g: g.id)],
+    }
+
+
+def decode_snapshot(data: JSON, *, taken_at: datetime) -> Snapshot:
+    return Snapshot(
+        taken_at=taken_at,
+        objectives=[decode_objective(o) for o in data["objectives"]],
+        goals=[decode_goal(g) for g in data["goals"]],
+    )
+
+
+def snapshot_id(encoded: JSON) -> SnapshotId:
+    """A content ID for an encoded snapshot."""
+    return SnapshotId("snap_" + hashlib.sha256(dumps(encoded).encode()).hexdigest()[:32])

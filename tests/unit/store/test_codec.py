@@ -5,12 +5,15 @@ import pytest
 
 from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.ids import AttemptId, DedupKey, EventId, GoalId, JobId, ObjectiveId
+from impetus.core.lifecycle import GoalState
 from impetus.core.records import (
     Alternative,
+    Checkpoint,
     Conclusion,
     ConclusionKind,
     Event,
     EventKind,
+    Goal,
     Objective,
     Outcome,
     OutcomeStatus,
@@ -21,8 +24,9 @@ from impetus.core.records import (
     WakeOnGoal,
     WakeOnJob,
 )
+from impetus.core.snapshot import Snapshot
 from impetus.store import codec
-from tests.factories import NOW, evidence, objective
+from tests.factories import NOW, evidence, goal, objective
 
 
 def roundtrip_json(value: object) -> Any:
@@ -133,7 +137,11 @@ def test_budgets_and_alternatives() -> None:
     budgets = {ObjectiveId("o"): Budget(limit=Usage(usd=1))}
     assert codec.decode_budgets(roundtrip_json(codec.encode_budgets(budgets))) == budgets
     alt = Alternative(
-        subject=DedupKey("dk_1"), selected=False, reason="out of budget", eligible=False
+        subject=DedupKey("dk_1"),
+        selected=False,
+        reason="out of budget",
+        eligible=False,
+        urgency="takes 45 min and the deadline is in 1 h",
     )
     assert codec.decode_alternative(roundtrip_json(codec.encode_alternative(alt))) == alt
 
@@ -141,6 +149,56 @@ def test_budgets_and_alternatives() -> None:
 def test_alternatives_recorded_before_eligibility_default_to_eligible() -> None:
     old = {"subject": "dk_1", "selected": False, "reason": "ranked lower"}
     assert codec.decode_alternative(old).eligible
+    assert codec.decode_alternative(old).urgency == ""
+
+
+GOALS = {
+    state.value: goal(
+        "g",
+        state,
+        dependencies=frozenset({GoalId("dep")}),
+        evidence=(evidence(data={"runs": ["a", "b"]}),),
+        unlocks=frozenset({"table", "figure"}),
+        attempts=2,
+    )
+    for state in GoalState
+}
+
+
+@pytest.mark.parametrize("g", GOALS.values(), ids=GOALS.keys())
+def test_goal(g: Goal) -> None:
+    assert codec.decode_goal(roundtrip_json(codec.encode_goal(g))) == g
+
+
+def test_goal_with_checkpoint_and_jobs() -> None:
+    g = goal(
+        "g",
+        GoalState.SUSPENDED,
+        checkpoint=Checkpoint(summary="halfway", saved_at=NOW, data={"step": 3}),
+        wake_conditions=(WakeOnGoal(GoalId("x")), WakeOnJob(JobId("j"))),
+        outstanding_jobs=frozenset({JobId("j")}),
+        allowance=Allowance(goal_id=GoalId("g"), amount=Usage(gpu_hours=1)),
+    )
+    assert codec.decode_goal(roundtrip_json(codec.encode_goal(g))) == g
+
+
+def test_snapshot_ids_follow_content_not_time() -> None:
+    a = goal("a", GoalState.READY)
+    first = Snapshot(taken_at=NOW, objectives=[objective()], goals=[a, goal("b")])
+    later = Snapshot(
+        taken_at=NOW + timedelta(hours=1), objectives=[objective()], goals=[goal("b"), a]
+    )
+    changed = Snapshot(taken_at=NOW, objectives=[objective()], goals=[goal("a"), goal("b")])
+
+    encoded = codec.encode_snapshot(first)
+    assert codec.snapshot_id(encoded) == codec.snapshot_id(codec.encode_snapshot(later))
+    assert codec.snapshot_id(encoded) != codec.snapshot_id(codec.encode_snapshot(changed))
+    assert codec.snapshot_id(encoded).startswith("snap_")
+
+    decoded = codec.decode_snapshot(roundtrip_json(encoded), taken_at=NOW)
+    assert decoded.taken_at == NOW
+    assert dict(decoded.goals) == dict(first.goals)
+    assert dict(decoded.objectives) == dict(first.objectives)
 
 
 def test_non_json_data_refused() -> None:

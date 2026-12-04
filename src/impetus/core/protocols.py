@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from impetus.core.budget import Allowance, Usage
-from impetus.core.ids import AttemptId, EventId
+from impetus.core.ids import AttemptId, EventId, SnapshotId
 from impetus.core.records import (
     Capability,
     Decision,
@@ -197,7 +197,16 @@ class UnitOfWork(Protocol):
         """
         ...
 
-    def record_decision(self, decision: Decision) -> None: ...
+    def record_snapshot(self, snapshot: Snapshot) -> SnapshotId:
+        """Persist the objectives and goals in ``snapshot``; returns its content ID.
+
+        Recording the same state again stores nothing new and returns the same ID.
+        """
+        ...
+
+    def record_decision(self, decision: Decision) -> None:
+        """Persist a decision. Its ``snapshot_id``, if any, must already be recorded."""
+        ...
 
     def enqueue_dispatch(self, request: DispatchRequest) -> None: ...
 
@@ -234,4 +243,8 @@ class GoalStore(Protocol):
 
     def decisions(self) -> Sequence[Decision]:
         """All recorded decisions, oldest first."""
+        ...
+
+    def load_snapshot(self, snapshot_id: SnapshotId) -> Snapshot | None:
+        """A recorded snapshot, as of when it was first recorded."""
         ...
