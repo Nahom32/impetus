@@ -10,7 +10,7 @@ reproducible.
 
 import heapq
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
@@ -37,6 +37,8 @@ class JobSpec:
     """Produced on success."""
     claim: str | None = None
     """If given, the final report carries it as evidence."""
+    data: Mapping[str, object] = field(default_factory=dict)
+    """Facts the evidence records, e.g. ``{"eval_split": "split-1"}``."""
 
     def __post_init__(self) -> None:
         if self.latency < timedelta(0):
@@ -119,7 +121,9 @@ class SimulatedExecutor:
             final = status is not OutcomeStatus.PROGRESS
             evidence: tuple[Evidence, ...] = ()
             if final and spec.claim is not None:
-                evidence = (Evidence(source=self.name, claim=spec.claim, observed_at=at),)
+                evidence = (
+                    Evidence(source=self.name, claim=spec.claim, observed_at=at, data=spec.data),
+                )
             return Report(
                 outcome=Outcome(
                     goal_id=goal.id,

@@ -14,7 +14,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from impetus.core.budget import Usage
-from impetus.core.ids import ObjectiveId
+from impetus.core.ids import ObjectiveId, dedup_key
 from impetus.core.lifecycle import GoalState
 from impetus.core.records import (
     Event,
@@ -50,9 +50,28 @@ class EvidenceCheck:
         for attribute in sorted(self.attributes & {k for e in new for k in e.data}):
             about = _unique(e for e in (*known, *new) if attribute in e.data)
             values = _unique(e.data[attribute] for e in about)
-            if len(values) > 1:
+            if len(values) > 1 and not self._resolved(objective_id, attribute, values, snapshot):
                 proposals.append(self._reconcile(objective_id, attribute, about, values, snapshot))
         return proposals
+
+    def _resolved(
+        self, objective_id: ObjectiveId, attribute: str, values: list[object], snapshot: Snapshot
+    ) -> bool:
+        """Whether a reconciliation of these same values has already been done.
+
+        New evidence repeating a disagreement that was already reconciled is not
+        a new disagreement; one with a value not seen before is.
+        """
+        key = dedup_key(objective_id, f"reconcile {attribute} across results")
+        shown = {str(v) for v in values}
+        for goal in snapshot.goals_for(objective_id):
+            if goal.state is not GoalState.SATISFIED or goal.dedup_key != key:
+                continue
+            for e in goal.evidence:
+                seen = e.data.get("values") if e.source == self.name else None
+                if isinstance(seen, tuple | list) and shown <= {str(v) for v in seen}:
+                    return True
+        return False
 
     def _reconcile(
         self,

@@ -144,3 +144,41 @@ def test_several_attributes_each_checked() -> None:
     new = split("B", "split-2", metric="sparsity")
     outcomes = [p.target_outcome for p in motive.propose(outcome(new), snapshot(first, run_b(new)))]
     assert outcomes == ["reconcile eval_split across results", "reconcile metric across results"]
+
+
+def reconciled(*values: str) -> Goal:
+    """A finished reconciliation of ``values``, as the motive proposed it."""
+    summary = Evidence(
+        source=MOTIVE.name,
+        claim="results disagree on eval_split",
+        observed_at=NOW,
+        refs=values,
+        data={"attribute": "eval_split", "values": list(values)},
+    )
+    return goal(
+        "reconcile",
+        GoalState.SATISFIED,
+        target_outcome="reconcile eval_split across results",
+        evidence=(summary,),
+    )
+
+
+def test_a_disagreement_already_reconciled_is_not_proposed_again() -> None:
+    snap = snapshot(
+        goal("run_a", evidence=(split("A", "split-1"),)),
+        run_b(split("B", "split-2")),
+        goal("run_c", GoalState.BLOCKED, target_outcome="run explainer C"),
+        reconciled("split-1", "split-2"),
+    )
+    assert MOTIVE.propose(outcome(split("C", "split-1"), goal_id="run_c"), snap) == []
+
+
+def test_a_new_value_reopens_the_question() -> None:
+    snap = snapshot(
+        goal("run_a", evidence=(split("A", "split-1"),)),
+        run_b(split("B", "split-2")),
+        goal("run_c", GoalState.BLOCKED, target_outcome="run explainer C"),
+        reconciled("split-1", "split-2"),
+    )
+    [proposal] = MOTIVE.propose(outcome(split("C", "split-3"), goal_id="run_c"), snap)
+    assert proposal.evidence[0].data["values"] == ("split-1", "split-2", "split-3")

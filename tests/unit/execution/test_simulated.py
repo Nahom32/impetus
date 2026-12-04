@@ -172,3 +172,11 @@ def test_spec_validation() -> None:
         JobSpec(latency=timedelta(seconds=-1))
     with pytest.raises(ValueError, match="at least once"):
         JobSpec(progress_reports=0)
+
+
+def test_the_final_evidence_can_record_facts(clock: ManualClock) -> None:
+    spec = JobSpec(latency=timedelta(0), claim="run C finished", data={"eval_split": "split-1"})
+    executor = SimulatedExecutor(clock, spec)
+    send(executor)
+    *_, final = executor.reports()
+    assert dict(final.outcome.evidence[0].data) == {"eval_split": "split-1"}
