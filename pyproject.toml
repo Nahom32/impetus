@@ -6,6 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
 
+[project.optional-dependencies]
+anthropic = ["anthropic>=1.0"]
+
 [project.scripts]
 impetus = "impetus.runtime.cli:main"
 

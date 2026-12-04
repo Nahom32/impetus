@@ -196,3 +196,20 @@ def test_motives_and_skills_are_registered() -> None:
 
 def make_nothing(clock: Any, options: dict[str, Any]) -> object:
     return object()
+
+
+def test_a_model_executor_uses_the_configured_model() -> None:
+    from impetus.execution.host import HostExecutor
+    from tests.fakes import FakeModelClient
+
+    model = FakeModelClient.always("done")
+    runtime = build(config(executor={"kind": "model"}), store=MemoryGoalStore(), model=model)
+    assert isinstance(runtime.executor, HostExecutor)
+    assert runtime.executor.name == "model"
+
+
+def test_a_model_is_needed_but_not_configured() -> None:
+    with pytest.raises(ConfigError, match=r"no \[model\] table"):
+        build(config(executor={"kind": "model"}), store=MemoryGoalStore())
+    with pytest.raises(ConfigError, match=r"no \[embedder\] table"):
+        build(config(interpretation={"enabled": True, "matcher": True}), store=MemoryGoalStore())

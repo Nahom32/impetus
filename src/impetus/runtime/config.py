@@ -115,6 +115,10 @@ class Config:
     """If set, the agent runs on a simulated clock starting here instead of the wall clock."""
     interpretation: Mapping[str, Any] = field(default_factory=dict)
     """The ``[interpretation]`` table, read by ``runtime.semantic``."""
+    model: Mapping[str, Any] | None = None
+    """The ``[model]`` table, read by ``runtime.providers`` if a model is needed."""
+    embedder: Mapping[str, Any] | None = None
+    """The ``[embedder]`` table, read by ``runtime.providers`` if an embedder is needed."""
 
 
 def load(path: str | Path) -> Config:
@@ -145,9 +149,11 @@ def parse(data: Mapping[str, Any], *, base: Path = Path()) -> Config:
         deadline_warning=timedelta(minutes=agent.number("deadline_warning_minutes", 30)),
         simulated_time=agent.time("simulated_time"),
         interpretation=root.table("interpretation").raw,
+        model=root.table("model").raw if "model" in data else None,
+        embedder=root.table("embedder").raw if "embedder" in data else None,
     )
     agent.done()
-    root.done(allow={"interpretation"})
+    root.done()
     ids = [o.id for o in config.objectives]
     if len(set(ids)) != len(ids):
         raise ConfigError(f"objective ids must be unique: {ids}")
@@ -217,24 +223,24 @@ class Table:
         if not isinstance(raw, Mapping):
             raise ConfigError(f"{where or 'the configuration'} must be a table")
         self.raw: dict[str, Any] = dict(raw)
-        self._where = where
+        self.where = where
         self._used: set[str] = set()
 
-    def _key(self, key: str) -> str:
-        return f"{self._where}.{key}" if self._where else key
+    def path(self, key: str) -> str:
+        return f"{self.where}.{key}" if self.where else key
 
     def _get(self, key: str, default: object, required: bool) -> object:
         self._used.add(key)
         if key not in self.raw:
             if required:
-                raise ConfigError(f"{self._key(key)} is required")
+                raise ConfigError(f"{self.path(key)} is required")
             return default
         return self.raw[key]
 
     def text(self, key: str, default: str | None = None) -> str:
         value = self._get(key, default, default is None)
         if not isinstance(value, str) or (default is None and not value.strip()):
-            raise ConfigError(f"{self._key(key)} must be non-empty text")
+            raise ConfigError(f"{self.path(key)} must be non-empty text")
         return value
 
     def texts(self, key: str) -> list[str]:
@@ -245,27 +251,27 @@ class Table:
         if value is None:
             return None
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-            raise ConfigError(f"{self._key(key)} must be a list of text")
+            raise ConfigError(f"{self.path(key)} must be a list of text")
         return value
 
     def integer(self, key: str, default: int, *, minimum: int | None = None) -> int:
         value = self._get(key, default, False)
         if isinstance(value, bool) or not isinstance(value, int):
-            raise ConfigError(f"{self._key(key)} must be a whole number")
+            raise ConfigError(f"{self.path(key)} must be a whole number")
         if minimum is not None and value < minimum:
-            raise ConfigError(f"{self._key(key)} must be at least {minimum}")
+            raise ConfigError(f"{self.path(key)} must be at least {minimum}")
         return value
 
     def number(self, key: str, default: float) -> float:
         value = self._get(key, default, False)
         if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
-            raise ConfigError(f"{self._key(key)} must be a non-negative number")
+            raise ConfigError(f"{self.path(key)} must be a non-negative number")
         return float(value)
 
     def flag(self, key: str, default: bool) -> bool:
         value = self._get(key, default, False)
         if not isinstance(value, bool):
-            raise ConfigError(f"{self._key(key)} must be true or false")
+            raise ConfigError(f"{self.path(key)} must be true or false")
         return value
 
     def time(self, key: str) -> datetime | None:
@@ -276,9 +282,9 @@ class Table:
             try:
                 value = datetime.fromisoformat(value)
             except ValueError:
-                raise ConfigError(f"{self._key(key)} must be a date and time") from None
+                raise ConfigError(f"{self.path(key)} must be a date and time") from None
         if not isinstance(value, datetime) or value.tzinfo is None:
-            raise ConfigError(f"{self._key(key)} must be a date and time with a UTC offset")
+            raise ConfigError(f"{self.path(key)} must be a date and time with a UTC offset")
         return value
 
     def usage(self, key: str, *, required: bool = True) -> Usage:
@@ -287,7 +293,7 @@ class Table:
             isinstance(v, int | float) and not isinstance(v, bool) and v >= 0
             for v in value.values()
         ):
-            raise ConfigError(f"{self._key(key)} must map resources to non-negative numbers")
+            raise ConfigError(f"{self.path(key)} must map resources to non-negative numbers")
         return Usage({str(k): float(v) for k, v in value.items()})
 
     def choice[E: (AuthorityKind, CapabilityKind)](self, key: str, kind: type[E], default: E) -> E:
@@ -296,20 +302,20 @@ class Table:
             return kind(str(value))
         except ValueError:
             options = ", ".join(e.value for e in kind)
-            raise ConfigError(f"{self._key(key)} must be one of {options}") from None
+            raise ConfigError(f"{self.path(key)} must be one of {options}") from None
 
     def table(self, key: str) -> "Table":
         self._used.add(key)
-        return Table(self.raw.get(key, {}), self._key(key))
+        return Table(self.raw.get(key, {}), self.path(key))
 
     def tables(self, key: str) -> list["Table"]:
         self._used.add(key)
         value = self.raw.get(key, [])
         if not isinstance(value, list):
-            raise ConfigError(f"{self._key(key)} must be an array of tables")
-        return [Table(v, f"{self._key(key)}[{i}]") for i, v in enumerate(value)]
+            raise ConfigError(f"{self.path(key)} must be an array of tables")
+        return [Table(v, f"{self.path(key)}[{i}]") for i, v in enumerate(value)]
 
     def done(self, allow: Iterable[str] = ()) -> None:
         unknown = sorted(set(self.raw) - self._used - set(allow))
         if unknown:
-            raise ConfigError(f"unknown key(s) in {self._where or 'the configuration'}: {unknown}")
+            raise ConfigError(f"unknown key(s) in {self.where or 'the configuration'}: {unknown}")

@@ -20,9 +20,11 @@ from impetus.commitment.manager import CommitmentManager
 from impetus.core.budget import Budget
 from impetus.core.clock import ManualClock, SystemClock
 from impetus.core.ids import ObjectiveId
-from impetus.core.protocols import Clock, GoalStore, Motive
+from impetus.core.protocols import Clock, Embedder, GoalStore, ModelClient, Motive
 from impetus.core.records import Authority, CapabilityKind, Objective
 from impetus.execution.executor import Executor
+from impetus.execution.host import HostExecutor
+from impetus.execution.model_host import ModelHost
 from impetus.execution.simulated import JobSpec, SimulatedExecutor
 from impetus.motives.builtin.evidence_check import EvidenceCheck
 from impetus.motives.builtin.resolve_blocker import ResolveBlocker
@@ -30,6 +32,8 @@ from impetus.motives.registry import MotiveRegistry
 from impetus.runtime.config import Config, ConfigError, ObjectiveConfig, SkillConfig, Table
 from impetus.runtime.domain import DomainPack, load_domain, resolve
 from impetus.runtime.loop import Agent
+from impetus.runtime.providers import build_embedder, build_model
+from impetus.runtime.semantic import Semantics, build_semantics, parse_semantic
 from impetus.store.sqlite.store import SQLiteGoalStore
 
 _OPEN_SCHEMA: Mapping[str, Any] = {"type": "object", "properties": {}}
@@ -45,6 +49,9 @@ class Runtime:
     executor: Executor | None
     domain: DomainPack | None = None
     _close: list[Callable[[], None]] = field(default_factory=list)
+    semantics: Semantics = field(default_factory=Semantics)
+    built_providers: list[str] = field(default_factory=list)
+    """Which of "model" and "embedder" were constructed from the configuration."""
 
     def close(self) -> None:
         for close in self._close:
@@ -58,9 +65,15 @@ def build(
     clock: Clock | None = None,
     store: GoalStore | None = None,
     executor: Executor | None = None,
+    model: ModelClient | None = None,
+    embedder: Embedder | None = None,
 ) -> Runtime:
-    """Wire an agent from ``config``. Passing ``clock``, ``store``, or
-    ``executor`` overrides what the configuration would build."""
+    """Wire an agent from ``config``. Passing ``clock``, ``store``, ``executor``,
+    ``model``, or ``embedder`` overrides what the configuration would build.
+
+    The model and embedder are built from ``[model]`` and ``[embedder]`` only
+    if something enabled needs them.
+    """
     if clock is None:
         clock = ManualClock(config.simulated_time) if config.simulated_time else SystemClock()
     closers: list[Callable[[], None]] = []
@@ -70,13 +83,20 @@ def build(
         store = sqlite
     domain = None if config.domain is None else load_domain(config.domain)
 
+    providers = _Providers(config, model, embedder)
+    semantics = build_semantics(
+        parse_semantic(config.interpretation), model=providers.model, embedder=providers.embedder
+    )
     skills = [_skill(s) for s in config.skills] + list(domain.skills if domain else ())
     capabilities = SkillRegistry(skills, grants=config.grants)
-    motives = MotiveRegistry([*builtin_motives(config), *(domain.motives if domain else ())])
+    motives = MotiveRegistry(
+        [*builtin_motives(config), *(domain.motives if domain else ()), *semantics.motives],
+        matcher=semantics.matcher,
+    )
     if config.motives.discover:
         motives.discover()
     if executor is None:
-        executor = build_executor(config, clock)
+        executor = build_executor(config, clock, providers.model)
 
     _introduce_objectives(store, config.objectives, clock)
     agent = Agent(
@@ -89,10 +109,39 @@ def build(
             completion=domain.completion if domain else None, max_attempts=config.max_attempts
         ),
         executor=executor,
+        interpreters=semantics.interpreters,
         max_rounds=config.max_rounds,
         deadline_warning=config.deadline_warning,
     )
-    return Runtime(agent, store, clock, executor, domain, closers)
+    return Runtime(agent, store, clock, executor, domain, closers, semantics, providers.built)
+
+
+class _Providers:
+    """Builds the model and embedder on first use, at most once each."""
+
+    def __init__(
+        self, config: Config, model: ModelClient | None, embedder: Embedder | None
+    ) -> None:
+        self._config = config
+        self._model = model
+        self._embedder = embedder
+        self.built: list[str] = []
+
+    def model(self) -> ModelClient:
+        if self._model is None:
+            if self._config.model is None:
+                raise ConfigError("a model is needed but no [model] table is configured")
+            self._model = build_model(self._config.model)
+            self.built.append("model")
+        return self._model
+
+    def embedder(self) -> Embedder:
+        if self._embedder is None:
+            if self._config.embedder is None:
+                raise ConfigError("an embedder is needed but no [embedder] table is configured")
+            self._embedder = build_embedder(self._config.embedder)
+            self.built.append("embedder")
+        return self._embedder
 
 
 def _skill(config: SkillConfig) -> Skill:
@@ -144,7 +193,9 @@ def builtin_motives(config: Config) -> list[Motive]:
     return made
 
 
-def build_executor(config: Config, clock: Clock) -> Executor | None:
+def build_executor(
+    config: Config, clock: Clock, model: Callable[[], ModelClient] | None = None
+) -> Executor | None:
     options = Table(config.executor.options, "executor")
     match config.executor.kind:
         case "none":
@@ -176,8 +227,13 @@ def build_executor(config: Config, clock: Clock) -> Executor | None:
                     f"executor factory {options.raw['target']!r} returned no Executor"
                 )
             return built
+        case "model":
+            if model is None:
+                raise ConfigError("the model executor needs a [model] table")
+            options.done()
+            return HostExecutor(ModelHost(model(), clock), name="model")
         case other:
-            raise ConfigError(f"executor kind {other!r} needs semantic configuration")
+            raise ConfigError(f"unknown executor kind {other!r}")
 
 
 def _introduce_objectives(
