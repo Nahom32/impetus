@@ -7,7 +7,8 @@ decide differs. The baseline queues whatever the motives propose, runs one task 
 time in arrival order, stops starting work once spending reaches the limit, delivers
 when the queue drains, and after a crash requeues whatever was running. The suite
 runs in two domains, research and support, on the same core. No model calls are
-made in these scenarios.
+made in these scenarios. [evaluation-method.md](evaluation-method.md) explains the
+scenarios, the checks, and how each measure is computed.
 
 ## Summary
 
