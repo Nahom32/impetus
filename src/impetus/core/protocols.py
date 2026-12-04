@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from impetus.core.budget import Allowance, Usage
-from impetus.core.ids import AttemptId
+from impetus.core.ids import AttemptId, EventId
 from impetus.core.records import (
     Capability,
     Decision,
@@ -227,6 +227,10 @@ class GoalStore(Protocol):
         ...
 
     def dispatch_request(self, attempt_id: AttemptId) -> DispatchRequest | None: ...
+
+    def has_event(self, event_id: EventId) -> bool:
+        """Whether an event with this ID has been recorded (and committed)."""
+        ...
 
     def decisions(self) -> Sequence[Decision]:
         """All recorded decisions, oldest first."""

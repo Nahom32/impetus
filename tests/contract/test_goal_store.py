@@ -294,6 +294,16 @@ def test_events_recorded_once(store: GoalStore) -> None:
         assert uow.record_event(event("evt_2"))
 
 
+def test_has_event_sees_only_committed_events(store: GoalStore) -> None:
+    assert not store.has_event(EventId("evt_1"))
+    with store.transaction() as uow:
+        uow.record_event(event())
+        with pytest.raises(StoreError, match="unit of work"):
+            store.has_event(EventId("evt_1"))
+    assert store.has_event(EventId("evt_1"))
+    assert not store.has_event(EventId("evt_2"))
+
+
 def test_rolled_back_event_can_be_recorded_again(store: GoalStore) -> None:
     def record_then_fail() -> None:
         with store.transaction() as uow:
