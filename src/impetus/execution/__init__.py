@@ -2,13 +2,18 @@
 
 from impetus.execution.dispatcher import Delivery, Dispatcher, DispatchFailure
 from impetus.execution.executor import Executor, JobRecord, JobStatus, Report
+from impetus.execution.host import Brief, Host, HostExecutor, HostJob, StubHost
 from impetus.execution.simulated import JobSpec, Script, SimulatedExecutor
 
 __all__ = [
+    "Brief",
     "Delivery",
     "DispatchFailure",
     "Dispatcher",
     "Executor",
+    "Host",
+    "HostExecutor",
+    "HostJob",
     "JobRecord",
     "JobSpec",
     "JobStatus",
@@ -16,4 +21,5 @@ __all__ = [
     "Report",
     "Script",
     "SimulatedExecutor",
+    "StubHost",
 ]
