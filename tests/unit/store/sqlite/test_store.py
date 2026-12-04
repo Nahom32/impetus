@@ -125,3 +125,15 @@ def test_in_memory_database() -> None:
     with SQLiteGoalStore() as store, store.transaction() as uow:
         uow.save_objective(objective())
         assert OBJ in uow.snapshot().objectives
+
+
+def test_other_connections_see_only_committed_state(tmp_path: Path) -> None:
+    path = tmp_path / "impetus.db"
+    with open_store(path) as writer, open_store(path) as reader:
+        with writer.transaction() as uow:
+            uow.save_objective(objective())
+            uow.save_goal(goal("a"))
+        with writer.transaction() as uow:
+            uow.save_goal(goal("a", GoalState.READY))
+            assert reader.snapshot().goal(GoalId("a")).state is GoalState.CANDIDATE
+        assert reader.snapshot().goal(GoalId("a")).state is GoalState.READY

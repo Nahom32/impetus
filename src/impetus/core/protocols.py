@@ -134,8 +134,10 @@ class UnitOfWork(Protocol):
 class GoalStore(Protocol):
     """Durable home of objectives, goals, decisions, events, and dispatch requests.
 
-    Each ``transaction`` validates the snapshot invariants before committing; if
-    they fail, nothing is written and ``SnapshotError`` propagates.
+    Writes that would break a snapshot invariant are refused as they are made, so
+    committed state always yields a valid ``Snapshot``. An exception escaping a
+    ``transaction`` block rolls back everything written in it. Store-level reads
+    are refused while a transaction is open; read through the unit of work.
     """
 
     def transaction(self) -> AbstractContextManager[UnitOfWork]: ...
