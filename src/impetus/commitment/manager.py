@@ -19,7 +19,7 @@ from impetus.commitment.stopping import (
     expire_overdue,
     latest_final,
 )
-from impetus.commitment.wake import block, suspend
+from impetus.commitment.wake import block, resume_dependents, suspend
 from impetus.core.ids import DedupKey, GoalId, attempt_id, new_goal_id
 from impetus.core.lifecycle import OPEN_STATES, ClosureReason, GoalState
 from impetus.core.protocols import UnitOfWork
@@ -80,6 +80,7 @@ class CommitmentManager:
         if active is not None:
             self._settle_active(session, active)
         expire_overdue(session, now)
+        resume_dependents(session)
         return session.transitions
 
     def _settle_active(self, session: Session, goal: Goal) -> None:
@@ -143,6 +144,7 @@ class CommitmentManager:
             case DecisionAction.DELIVER_PARTIAL:
                 assert decision.objective_id is not None
                 _deliver_partially(session, decision, proposals)
+        resume_dependents(session)
         uow.record_decision(decision)  # before the request, which cites it
         request = None if start is None else _request(session, decision, start)
         return Commitment(decision, tuple(adopted), tuple(session.transitions), request)

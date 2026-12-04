@@ -15,8 +15,9 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from impetus.commitment.reservations import release_if_idle
+from impetus.commitment.session import Session
 from impetus.core.ids import GoalId
-from impetus.core.lifecycle import GoalState
+from impetus.core.lifecycle import TERMINAL_STATES, GoalState
 from impetus.core.records import (
     Checkpoint,
     Goal,
@@ -26,6 +27,7 @@ from impetus.core.records import (
     WakeOnGoal,
     WakeOnJob,
 )
+from impetus.core.snapshot import Snapshot
 
 
 def suspend(
@@ -67,3 +69,41 @@ def block(
 
 def _job_wakes(goal: Goal) -> Iterable[WakeOnJob]:
     return (WakeOnJob(job) for job in sorted(goal.outstanding_jobs))
+
+
+def resume_dependents(session: Session) -> None:
+    """Wake goals waiting on a goal that has finished, or that this session moved
+    out of the foreground (it became Blocked or Suspended, say).
+
+    The event adapter wakes goals when an event changes things; this does the
+    same for changes the commitment manager makes itself, such as an
+    interrupting goal becoming Satisfied, so the goal it suspended resumes now
+    rather than at the next event. Repeats until nothing more wakes.
+    """
+    while True:
+        snapshot = session.uow.snapshot()
+        moved = {t.goal_id for t in session.transitions}
+        ready = [
+            goal
+            for goal in snapshot.goals_in(GoalState.SUSPENDED, GoalState.BLOCKED)
+            if any(
+                isinstance(c, WakeOnGoal) and _released(snapshot, c.goal_id, moved)
+                for c in goal.wake_conditions
+            )
+        ]
+        if not ready:
+            return
+        for goal in sorted(ready, key=lambda g: g.id):
+            session.save(goal.transition(GoalState.READY, wake_conditions=()))
+
+
+def _released(snapshot: Snapshot, goal_id: GoalId, moved: set[GoalId]) -> bool:
+    """Whether the awaited goal no longer holds things up.
+
+    It becoming Active (as when it is the goal that interrupted the waiter) is
+    not a reason to wake.
+    """
+    awaited = snapshot.goals.get(goal_id)
+    if awaited is None or awaited.state is GoalState.ACTIVE:
+        return False
+    return awaited.state in TERMINAL_STATES or goal_id in moved
