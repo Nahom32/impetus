@@ -8,6 +8,9 @@ executor, takes inputs (JSON lines, see ``runtime.inputs``) and, with
 
 ``impetus reconcile`` only does the startup reconciliation and reports it.
 
+``impetus eval`` compares impetus with a persistent task queue on simulated
+scenarios and writes a Markdown report (``--output docs/evaluation.md``).
+
 ``impetus trace`` reads a goal store and explains what the agent decided:
 
     impetus trace --db impetus.db goal GOAL_ID       a goal's history
@@ -53,6 +56,14 @@ def _parser() -> argparse.ArgumentParser:
 
     reconcile = commands.add_parser("reconcile", help="reconcile with the executor and report")
     reconcile.add_argument("--config", type=Path, required=True)
+
+    evaluate = commands.add_parser(
+        "eval", help="compare impetus with a persistent task queue on simulated scenarios"
+    )
+    evaluate.add_argument("--output", type=Path, help="write the Markdown report here")
+    evaluate.add_argument(
+        "--timings", action="store_true", help="include wall-clock times (not reproducible)"
+    )
 
     trace = commands.add_parser("trace", help="explain recorded decisions")
     trace.add_argument("--db", type=Path, required=True, help="the goal store's SQLite file")
@@ -154,6 +165,19 @@ def _reconciled(r: Reconciliation) -> str:
     return "reconciled: " + ", ".join(f"{n} {label}" for label, n in counts.items())
 
 
+def _eval(args: argparse.Namespace) -> int:
+    from impetus.eval.report import evaluate, render  # only when evaluating
+
+    report = render(evaluate(), timings=args.timings)
+    if args.output is None:
+        print(report)
+    else:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(report)
+        print(f"wrote {args.output}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
@@ -164,6 +188,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _reconcile(args)
         case "trace":
             return _trace(args)
+        case "eval":
+            return _eval(args)
     parser.print_help()
     return 0
 

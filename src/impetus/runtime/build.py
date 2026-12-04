@@ -9,7 +9,7 @@ conclusion); the configuration only introduces new ones.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from impetus.arbiter.policy import RuleArbiter
@@ -81,20 +81,9 @@ def build(
         sqlite = SQLiteGoalStore(config.store, clock=clock)
         closers.append(sqlite.close)
         store = sqlite
-    domain = None if config.domain is None else load_domain(config.domain)
-
-    providers = _Providers(config, model, embedder)
-    semantics = build_semantics(
-        parse_semantic(config.interpretation), model=providers.model, embedder=providers.embedder
-    )
-    skills = [_skill(s) for s in config.skills] + list(domain.skills if domain else ())
-    capabilities = SkillRegistry(skills, grants=config.grants)
-    motives = MotiveRegistry(
-        [*builtin_motives(config), *(domain.motives if domain else ()), *semantics.motives],
-        matcher=semantics.matcher,
-    )
-    if config.motives.discover:
-        motives.discover()
+    parts = build_parts(config, model=model, embedder=embedder)
+    domain, providers, semantics = parts.domain, parts.providers, parts.semantics
+    capabilities, motives = parts.capabilities, parts.motives
     if executor is None:
         executor = build_executor(config, clock, providers.model)
 
@@ -117,6 +106,40 @@ def build(
         deadline_warning=config.deadline_warning,
     )
     return Runtime(agent, store, clock, executor, domain, closers, semantics, providers.built)
+
+
+@dataclass
+class Parts:
+    """What an agent works with, apart from its store, clock, and executor.
+
+    Built once from the configuration, so anything else that needs the same
+    skills, motives, and checks (an evaluation baseline, say) gets exactly them.
+    """
+
+    capabilities: SkillRegistry
+    motives: MotiveRegistry
+    domain: DomainPack | None
+    semantics: Semantics
+    providers: "_Providers"
+
+
+def build_parts(
+    config: Config, *, model: ModelClient | None = None, embedder: Embedder | None = None
+) -> Parts:
+    domain = None if config.domain is None else load_domain(config.domain)
+    providers = _Providers(config, model, embedder)
+    semantics = build_semantics(
+        parse_semantic(config.interpretation), model=providers.model, embedder=providers.embedder
+    )
+    skills = [_skill(s) for s in config.skills] + list(domain.skills if domain else ())
+    capabilities = SkillRegistry(skills, grants=config.grants)
+    motives = MotiveRegistry(
+        [*builtin_motives(config), *(domain.motives if domain else ()), *semantics.motives],
+        matcher=semantics.matcher,
+    )
+    if config.motives.discover:
+        motives.discover()
+    return Parts(capabilities, motives, domain, semantics, providers)
 
 
 class _Providers:
@@ -239,6 +262,21 @@ def build_executor(
             raise ConfigError(f"unknown executor kind {other!r}")
 
 
+def make_objective(config: ObjectiveConfig, created_at: datetime) -> Objective:
+    """The objective a configuration describes, as first recorded."""
+    return Objective(
+        id=ObjectiveId(config.id),
+        authority=Authority(kind=config.authority, principal=config.principal),
+        desired_outcome=config.outcome,
+        scope=config.scope,
+        priority=config.priority,
+        budget=Budget(limit=config.budget),
+        created_at=created_at,
+        deadline=config.deadline,
+        permitted_capabilities=config.permitted_capabilities,
+    )
+
+
 def _introduce_objectives(
     store: GoalStore, objectives: tuple[ObjectiveConfig, ...], clock: Clock
 ) -> None:
@@ -248,16 +286,4 @@ def _introduce_objectives(
         return
     with store.transaction() as uow:
         for o in new:
-            uow.save_objective(
-                Objective(
-                    id=ObjectiveId(o.id),
-                    authority=Authority(kind=o.authority, principal=o.principal),
-                    desired_outcome=o.outcome,
-                    scope=o.scope,
-                    priority=o.priority,
-                    budget=Budget(limit=o.budget),
-                    created_at=clock.now(),
-                    deadline=o.deadline,
-                    permitted_capabilities=o.permitted_capabilities,
-                )
-            )
+            uow.save_objective(make_objective(o, clock.now()))
