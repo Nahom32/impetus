@@ -39,10 +39,10 @@ def test_a_request_is_carried_through_to_delivery(store: GoalStore, clock: Manua
     assert ack.decision.action is DecisionAction.WAIT
     assert store.snapshot().goal(goal_id).state is GoalState.BLOCKED
 
-    # The result wakes the goal, which turns out to be done; then the objective is delivered.
+    # The result wakes the goal, which is done already; then the objective is delivered.
     clock.advance(timedelta(minutes=30))
     [result] = a.collect()
-    assert [d.action for d in result.decisions] == [DecisionAction.DISPATCH, DecisionAction.DELIVER]
+    assert [d.action for d in result.decisions] == [DecisionAction.DELIVER]
     snap = store.snapshot()
     assert snap.goal(goal_id).state is GoalState.SATISFIED
     conclusion = snap.objective(OBJ).conclusion

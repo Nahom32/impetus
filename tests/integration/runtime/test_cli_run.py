@@ -72,7 +72,7 @@ def test_run_until_idle_delivers_and_leaves_a_trace(
 
     code, out, _ = run(capsys, "trace", "--db", str(workdir / "impetus.db"), "decisions")
     assert code == 0
-    assert len(out.splitlines()) == 4  # dispatch, wait, dispatch (found done), deliver
+    assert len(out.splitlines()) == 3  # dispatch, wait, deliver
 
 
 def test_run_without_waiting_leaves_work_for_reconcile(
