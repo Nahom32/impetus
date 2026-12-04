@@ -63,3 +63,16 @@ def test_it_gives_up_after_the_wait() -> None:
     runner.feed([ask()])
     assert not runner.run_until_idle(timedelta(minutes=10))
     assert not runner.idle()
+
+
+def test_on_a_simulated_clock_reports_already_due_are_collected_before_skipping_ahead() -> None:
+    from impetus.core.clock import ManualClock
+
+    clock = ManualClock(NOW)
+    executor = SimulatedExecutor(clock, JobSpec(latency=timedelta(minutes=30)))
+    runtime = build(CONFIG, store=MemoryGoalStore(clock=clock), clock=clock, executor=executor)
+    runner = Runner(runtime)
+    runner.feed([ask(), UserRequest(principal="alice", text="search papers", objective_id=OBJ)])
+    assert runner.run_until_idle(timedelta(hours=2))
+    assert len(executor.started) == 2  # both jobs ran, one after the other's acknowledgement
+    assert clock.now() == NOW + timedelta(minutes=30)

@@ -75,10 +75,11 @@ class Runner:
                 return False
             if isinstance(clock, ManualClock):
                 due = [t for t in (self._next_report(), agent.next_timer()) if t is not None]
-                upcoming = [t for t in due if t > clock.now()]
-                if not upcoming:
+                if not due:
                     return False  # nothing will ever arrive
-                clock.advance(min(min(upcoming), give_up) - clock.now())
+                soonest = min(due)
+                if soonest > clock.now():  # otherwise it is due now: go round again
+                    clock.advance(min(soonest, give_up) - clock.now())
             else:
                 self.sleep(self.poll.total_seconds())
 
