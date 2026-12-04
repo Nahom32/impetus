@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 
 from impetus.commitment.reservations import reserve
 from impetus.commitment.wake import block, suspend
-from impetus.core.ids import DedupKey, GoalId, ObjectiveId, new_goal_id
+from impetus.core.ids import DedupKey, GoalId, ObjectiveId, attempt_id, new_goal_id
 from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import UnitOfWork
 from impetus.core.records import (
@@ -78,16 +78,21 @@ class CommitmentManager:
         session = _Session(uow)
         _fold_into_open_goals(session, proposals)
         adopted = self._adopt(session, decision, proposals)
+        start: Goal | None = None
         match decision.action:
             case DecisionAction.DISPATCH:
                 assert decision.goal_id is not None
-                self._dispatch(session, decision, decision.goal_id)
+                start = self._dispatch(session, decision, decision.goal_id)
+            case DecisionAction.CONTINUE:
+                assert decision.goal_id is not None
+                start = self._continue(session, decision.goal_id)
             case DecisionAction.WAIT:
                 _block_active_if_waiting_on_jobs(session)
             case _:
                 pass
-        uow.record_decision(decision)
-        return Commitment(decision, tuple(adopted), tuple(session.transitions))
+        uow.record_decision(decision)  # before the request, which cites it
+        request = None if start is None else _request(session, decision, start)
+        return Commitment(decision, tuple(adopted), tuple(session.transitions), request)
 
     # ---------------------------------------------------------------- adoption
 
@@ -116,8 +121,13 @@ class CommitmentManager:
 
     # ---------------------------------------------------------------- dispatch
 
-    def _dispatch(self, session: _Session, decision: Decision, goal_id: GoalId) -> Goal:
-        """Make ``goal_id`` the active goal, setting the current one aside first."""
+    def _dispatch(self, session: _Session, decision: Decision, goal_id: GoalId) -> Goal | None:
+        """Make ``goal_id`` the active goal, setting the current one aside first.
+
+        Returns the goal if a new attempt should start: always when it was just
+        activated (an attempt interrupted by suspension is not resumed by the
+        executor), and otherwise as for CONTINUE.
+        """
         current = session.uow.snapshot().active_goal
         if current is not None and current.id != goal_id:
             _set_aside(
@@ -132,12 +142,49 @@ class CommitmentManager:
             target = session.save(target.transition(GoalState.READY))
         if target.state is GoalState.READY:
             objective, allowance = reserve(session.objective(target.objective_id), target)
-            target = session.save_both(
-                objective, target.transition(GoalState.ACTIVE, allowance=allowance)
-            )
+            activated = target.transition(GoalState.ACTIVE, allowance=allowance)
+            return session.save_both(objective, activated)
         if target.state is not GoalState.ACTIVE:
             raise ValueError(f"cannot dispatch goal {goal_id}: it is {target.state}")
-        return target
+        return self._continue(session, goal_id)
+
+    def _continue(self, session: _Session, goal_id: GoalId) -> Goal | None:
+        """Keep the active goal; start another attempt once the last has finished."""
+        goal = session.goal(goal_id)
+        if goal.state is not GoalState.ACTIVE:
+            raise ValueError(f"cannot continue goal {goal_id}: it is {goal.state}")
+        if _in_flight(session, goal):
+            return None
+        objective, allowance = reserve(session.objective(goal.objective_id), goal)
+        return session.save_both(objective, replace(goal, allowance=allowance))
+
+
+def _in_flight(session: _Session, goal: Goal) -> bool:
+    """Whether the goal's latest attempt has yet to report a final outcome."""
+    if goal.attempts == 0:
+        return False
+    reports = session.uow.outcomes_for(attempt_id(goal.id, goal.attempts))
+    return not any(e.outcome is not None and e.outcome.is_final for e in reports)
+
+
+def _request(session: _Session, decision: Decision, goal: Goal) -> DispatchRequest:
+    """Start the goal's next attempt with a durable dispatch request.
+
+    The request commits with the decision and transitions. The execution
+    adapter sends it afterwards and marks it sent; a crash in between leaves it
+    pending, to be replayed under the same attempt ID.
+    """
+    assert goal.allowance is not None
+    started = session.save(replace(goal, attempts=goal.attempts + 1))
+    request = DispatchRequest(
+        attempt_id=attempt_id(started.id, started.attempts),
+        goal_id=started.id,
+        decision_id=decision.id,
+        allowance=goal.allowance,
+        requested_at=decision.decided_at,
+    )
+    session.uow.enqueue_dispatch(request)
+    return request
 
 
 def _set_aside(

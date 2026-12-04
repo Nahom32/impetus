@@ -1,6 +1,5 @@
 """Builders for core records with sensible defaults, for use in tests."""
 
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -134,7 +133,7 @@ def seed(store: GoalStore, *goals: Goal, reserved: Usage = HELD) -> None:
             current = uow.snapshot().goal(target.id)
             for state in _PATHS[target.state]:
                 if state is target.state:
-                    current = replace(target, attempts=current.attempts)
+                    current = target
                 else:
                     current = current.transition(state, allowance=held(target.id))
                 uow.save_goal(current)

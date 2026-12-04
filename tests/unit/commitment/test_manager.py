@@ -4,11 +4,20 @@ import pytest
 
 from impetus.commitment.manager import CommitmentManager, Transition
 from impetus.core.budget import Allowance, BudgetExceededError, Usage
-from impetus.core.ids import GoalId, JobId
+from impetus.core.ids import AttemptId, EventId, GoalId, JobId, attempt_id
 from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import GoalStore
-from impetus.core.records import DecisionAction, WakeOnGoal, WakeOnJob
-from tests.factories import HELD, OBJ, evidence, goal, held, proposal, seed
+from impetus.core.records import (
+    DecisionAction,
+    Event,
+    EventKind,
+    Outcome,
+    OutcomeStatus,
+    Provenance,
+    WakeOnGoal,
+    WakeOnJob,
+)
+from tests.factories import HELD, NOW, OBJ, evidence, goal, held, proposal, seed
 from tests.unit.commitment.helpers import NEW, chose, decision, excluded, ranked_lower
 
 A, B = GoalId("a"), GoalId("b")
@@ -155,3 +164,89 @@ def test_wait_without_an_active_goal_records_only(store: GoalStore) -> None:
         result = manager().apply(uow, decision(DecisionAction.WAIT, None))
     assert result.transitions == ()
     assert len(store.decisions()) == 1
+
+
+# ------------------------------------------------------------ dispatch requests
+
+
+def outcome_event(goal_id: GoalId, attempt: int, status: OutcomeStatus) -> Event:
+    return Event(
+        id=EventId(f"evt_{goal_id}_{attempt}_{status}"),
+        kind=EventKind.OUTCOME,
+        occurred_at=NOW,
+        provenance=Provenance(source="executor", received_at=NOW),
+        outcome=Outcome(goal_id=goal_id, attempt_id=attempt_id(goal_id, attempt), status=status),
+    )
+
+
+def test_dispatch_emits_a_durable_request(store: GoalStore) -> None:
+    seed(store, reserved=Usage())
+    work = proposal("validate runs", estimated_cost=Usage(gpu_hours=2))
+    with store.transaction() as uow:
+        result = manager().apply(
+            uow, decision(DecisionAction.DISPATCH, NEW, chose(work.dedup_key)), [work]
+        )
+
+    request = result.dispatch
+    assert request is not None
+    assert request.attempt_id == AttemptId("goal_new/attempt-1")
+    assert request.goal_id == NEW
+    assert request.decision_id == result.decision.id
+    assert request.allowance == Allowance(goal_id=NEW, amount=Usage(gpu_hours=2))
+    assert request.requested_at == NOW
+    assert store.pending_dispatches() == [request]
+    assert store.snapshot().goal(NEW).attempts == 1
+
+
+def test_request_is_not_written_if_the_transaction_fails(store: GoalStore) -> None:
+    seed(store, goal("a", GoalState.READY), reserved=Usage())
+
+    def apply_then_crash() -> None:
+        with store.transaction() as uow:
+            manager().apply(uow, decision(DecisionAction.DISPATCH, A, chose(A)))
+            raise RuntimeError("crash before commit")
+
+    with pytest.raises(RuntimeError):
+        apply_then_crash()
+    assert store.pending_dispatches() == []
+    assert store.decisions() == []
+    assert store.snapshot().goal(A).state is GoalState.READY
+
+
+def test_continue_while_an_attempt_is_in_flight_sends_nothing(store: GoalStore) -> None:
+    seed(store, goal("a", GoalState.ACTIVE, allowance=held(A), attempts=1))
+    with store.transaction() as uow:
+        result = manager().apply(uow, decision(DecisionAction.CONTINUE, A, chose(A)))
+    assert result.dispatch is None
+    assert store.pending_dispatches() == []
+
+
+def test_continue_after_a_failed_attempt_starts_another(store: GoalStore) -> None:
+    seed(
+        store,
+        goal(
+            "a",
+            GoalState.ACTIVE,
+            allowance=held(A, Usage()),
+            attempts=1,
+            estimated_cost=Usage(gpu_hours=2),
+        ),
+        reserved=Usage(),
+    )
+    with store.transaction() as uow:
+        uow.record_event(outcome_event(A, 1, OutcomeStatus.FAILED))
+    with store.transaction() as uow:
+        result = manager().apply(uow, decision(DecisionAction.CONTINUE, A, chose(A)))
+
+    assert result.dispatch is not None
+    assert result.dispatch.attempt_id == AttemptId("a/attempt-2")
+    assert result.dispatch.allowance.amount == Usage(gpu_hours=2)
+    assert store.snapshot().objective(OBJ).budget.reserved == Usage(gpu_hours=2)
+
+
+def test_redispatching_the_active_goal_behaves_like_continue(store: GoalStore) -> None:
+    seed(store, goal("a", GoalState.ACTIVE, allowance=held(A), attempts=1))
+    with store.transaction() as uow:
+        result = manager().apply(uow, decision(DecisionAction.DISPATCH, A, chose(A)))
+    assert result.dispatch is None
+    assert result.transitions == ()
