@@ -44,6 +44,14 @@ class Activity:
     """The findings each recorded interpretation made, as plain data."""
     exclusions: set[str] = field(default_factory=set)
     """Why work was left out: each excluded alternative's first reason."""
+    findings: list[str] = field(default_factory=list)
+    """What each finished job reported: its claims and the facts in their data."""
+
+    def found(self, outcome: object) -> None:
+        """Record what a final outcome reported."""
+        for evidence in getattr(outcome, "evidence", ()):
+            data = dict(evidence.data)
+            self.findings.append(evidence.claim + (f" {data}" if data else ""))
 
 
 class System(Protocol):
@@ -156,6 +164,7 @@ class ImpetusSystem:
             outcome = step.event.outcome
             if outcome is not None and outcome.is_final and not step.duplicate:
                 self.activity.applied.append((self._clock.now(), outcome.attempt_id))
+                self.activity.found(outcome)
             self.activity.decisions += len(step.decisions)
             if is_interpretation(step.event) and not step.duplicate:
                 data = step.event.payload.get("data", {})

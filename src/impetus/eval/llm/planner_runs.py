@@ -17,7 +17,7 @@ from impetus.core.clock import ManualClock
 from impetus.core.protocols import ModelClient
 from impetus.eval.llm.planner import Judgement, Tool, Workshop, judge
 from impetus.eval.llm.stats import Spread, spread
-from impetus.eval.llm.world import RESEARCH_FACTS, SUPPORT_FACTS, SYSTEMS
+from impetus.eval.llm.world import AGREEING, MISMATCH, RESEARCH_FACTS, SUPPORT_FACTS, SYSTEMS
 from impetus.eval.metrics import Metrics, measure
 from impetus.eval.scenario import Scenario
 from impetus.eval.scenarios import (
@@ -161,8 +161,6 @@ class PlannerScenario:
     tools: Callable[[], list[Tool]]
 
 
-AGREEING = {"A": "split-1", "B": "split-1", "C": "split-1"}
-MISMATCH = {"A": "split-1", "B": "split-2", "C": "split-1"}
 LATENCY = {"A": 60, "B": 60, "C": 240}
 
 PLANNER_SCENARIOS: tuple[PlannerScenario, ...] = (
@@ -240,7 +238,7 @@ def run_planner(
             truth=planned.truth,
             delivery=f"{run.delivery.kind}; the objective's own checks "
             + ("passed" if run.delivery.checks_pass else "did not pass"),
-            findings=sorted({e.outcome for e in run.executions}),
+            findings=run.activity.findings or sorted({e.outcome for e in run.executions}),
             unresolved=run.delivery.unresolved,
         )
     per_attempt: dict[str, int] = {}

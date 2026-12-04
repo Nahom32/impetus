@@ -166,3 +166,44 @@ def test_the_planner_suite_summarises_both_systems() -> None:
     assert summary[("three runs, agreeing", "task queue")]["hours to deliver"].mean > (
         summary[("three runs, agreeing", "impetus")]["hours to deliver"].mean
     )
+
+
+def test_an_action_after_a_sentence_or_before_a_tag_still_counts() -> None:
+    from impetus.eval.llm.planner import _action
+
+    assert _action(
+        'I\'ll start by running explainer A.{"tool": "run_explainer", "args": {"explainer": "A"}}'
+    ) == {
+        "tool": "run_explainer",
+        "args": {"explainer": "A"},
+    }
+    assert _action('{"tool": "analyze_logs", "args": {}}\n</tool_call>') == {
+        "tool": "analyze_logs",
+        "args": {},
+    }
+    assert (
+        _action(
+            'Thinking {not json} then {"finish": {"succeeded": true, "summary": "ok", "data": {}}}'
+        )
+        is not None
+    )
+    assert _action("I'll run it now.") is None
+    assert _action('{"unrelated": 1}') is None
+
+
+def test_the_judge_is_shown_what_the_jobs_found() -> None:
+    prompts: list[str] = []
+
+    def recording_judge(prompt: str) -> str:
+        prompts.append(prompt)
+        return fair_judge(prompt)
+
+    run_planner(
+        by_name("worked example"),
+        "impetus",
+        FakeModelClient(reply=planner),
+        FakeModelClient(reply=recording_judge),
+        0,
+    )
+    [prompt] = prompts
+    assert "'eval_split': 'split-2'" in prompt  # run B's result, not only its name

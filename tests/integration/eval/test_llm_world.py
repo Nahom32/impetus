@@ -100,3 +100,19 @@ def test_repeated_samples_are_summarised() -> None:
     summary = level.summary()
     impetus = summary[(WORLDS[0].scenario.name, "impetus")]
     assert (impetus["valid"].n, impetus["valid"].mean, impetus["valid"].stdev) == (2, 1.0, 0.0)
+
+
+def test_a_world_that_contradicts_its_facts_is_caught() -> None:
+    def wrong_split(prompt: str) -> str:
+        if "The job: run explainer B" in prompt:
+            return json.dumps(
+                {"succeeded": True, "summary": "B done", "data": {"eval_split": "split-1"}}
+            )
+        return faithful(prompt)
+
+    world = WORLDS[1]  # B really used split-2
+    simulated = ModelWorld(
+        FakeModelClient(reply=wrong_split), world.facts, world.scenario.script, world.splits
+    )
+    simulated("run explainer B")
+    assert simulated.contradictions() == ["explainer B reported ['split-1']; the facts say split-2"]

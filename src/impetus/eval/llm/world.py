@@ -94,11 +94,16 @@ def fields_for(outcome: str) -> str:
 
 @dataclass
 class ModelWorld:
-    """A cluster script whose results come from ``model``; timing and cost from ``timing``."""
+    """A cluster script whose results come from ``model``; timing and cost from ``timing``.
+
+    ``splits``, if given, is each explainer's true split, so a world that reports
+    another one is caught as contradicting its facts.
+    """
 
     model: ModelClient
     facts: str
     timing: Script
+    splits: Mapping[str, str] = field(default_factory=dict)
     malformed: list[tuple[str, str]] = field(default_factory=list)
     results: list[tuple[str, dict[str, object]]] = field(default_factory=list)
 
@@ -137,6 +142,9 @@ class ModelWorld:
             ):
                 found.append(f"{outcome}: a known issue needs its workaround, and only then")
         for name, values in splits.items():
+            truth = self.splits.get(name)
+            if truth is not None and values != {truth}:
+                found.append(f"explainer {name} reported {sorted(values)}; the facts say {truth}")
             if len(values) > 1:
                 found.append(f"explainer {name}'s runs reported different splits: {sorted(values)}")
         return found
@@ -146,13 +154,18 @@ class ModelWorld:
 class WorldScenario:
     scenario: Scenario
     facts: str
+    splits: Mapping[str, str] = field(default_factory=dict)
+    """Each explainer's true split, to check the world against its facts."""
 
+
+AGREEING = {"A": "split-1", "B": "split-1", "C": "split-1"}
+MISMATCH = {"A": "split-1", "B": "split-2", "C": "split-1"}
 
 WORLDS: tuple[WorldScenario, ...] = (
-    WorldScenario(THREE_AGREEING, RESEARCH_FACTS["agreeing"]),
-    WorldScenario(WORKED_EXAMPLE, RESEARCH_FACTS["split mismatch"]),
-    WorldScenario(THREE_WITH_CRASHES, RESEARCH_FACTS["agreeing"]),
-    WorldScenario(WORKED_EXAMPLE_WITH_CRASH, RESEARCH_FACTS["split mismatch"]),
+    WorldScenario(THREE_AGREEING, RESEARCH_FACTS["agreeing"], AGREEING),
+    WorldScenario(WORKED_EXAMPLE, RESEARCH_FACTS["split mismatch"], MISMATCH),
+    WorldScenario(THREE_WITH_CRASHES, RESEARCH_FACTS["agreeing"], AGREEING),
+    WorldScenario(WORKED_EXAMPLE_WITH_CRASH, RESEARCH_FACTS["split mismatch"], MISMATCH),
     WorldScenario(TICKET_RESOLVED, SUPPORT_FACTS["known issue"]),
     WorldScenario(TICKET_WITH_CRASH, SUPPORT_FACTS["known issue"]),
     WorldScenario(TICKET_OVER_BUDGET, SUPPORT_FACTS["unknown issue"]),
@@ -172,7 +185,7 @@ class WorldRun:
 
 
 def run_world(world: WorldScenario, system: str, model: ModelClient, sample: int) -> WorldRun:
-    simulated = ModelWorld(model, world.facts, world.scenario.script)
+    simulated = ModelWorld(model, world.facts, world.scenario.script, world.splits)
     run: Run = simulate(replace(world.scenario, script=simulated), SYSTEMS[system])
     return WorldRun(
         scenario=world.scenario.name,

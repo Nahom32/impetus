@@ -216,16 +216,22 @@ class PlannerHost:
 
 
 def _action(text: str) -> dict[str, Any] | None:
-    body = text.strip()
-    if body.startswith("```"):
-        body = body.strip("`").removeprefix("json").strip()
-    try:
-        action = json.loads(body)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(action, dict) or not ({"tool", "finish"} & set(action)):
-        return None
-    return action
+    """The first JSON object in the reply that names a tool or finishes.
+
+    Models often say a sentence first ("I'll run explainer A.") or add a stray
+    tag after the JSON; the action itself is still well formed, so it counts.
+    """
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            action, _ = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            action = None
+        if isinstance(action, dict) and {"tool", "finish"} & set(action):
+            return action
+        start = text.find("{", start + 1)
+    return None
 
 
 class Workshop:
