@@ -162,7 +162,7 @@ def test_factory_providers() -> None:
 @pytest.mark.parametrize(
     ("build", "raw", "message"),
     [
-        (build_model, {"effort": "huge"}, "model.effort must be"),
+        (build_model, {"effort": "huge"}, "model.effort for anthropic must be one of"),
         (
             build_model,
             {"provider": "tests.unit.runtime.test_providers:not_a_client"},
