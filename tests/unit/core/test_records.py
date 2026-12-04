@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from types import MappingProxyType
 
 import pytest
 
@@ -36,6 +37,7 @@ from impetus.core.records import (
     Provenance,
     WakeAt,
     WakeOnJob,
+    deep_freeze,
 )
 from tests.factories import JOB, NOW, OBJ, evidence, goal, objective, proposal
 
@@ -295,3 +297,26 @@ def test_cost_known_exactly_when_capability_exists() -> None:
 def test_feasibility_problem_needs_detail() -> None:
     with pytest.raises(ValueError, match="detail"):
         FeasibilityProblem(kind=Infeasibility.NOT_PERMITTED, detail="")
+
+
+# ------------------------------------------------------------------ deep freeze
+
+
+def test_deep_freeze_reaches_nested_values() -> None:
+    frozen = deep_freeze({"runs": ["A", {"splits": {"x"}}], "n": 1})
+    assert frozen == {"runs": ("A", {"splits": frozenset({"x"})}), "n": 1}
+    assert isinstance(frozen, MappingProxyType)
+    runs = frozen["runs"]
+    assert isinstance(runs, tuple)
+    assert isinstance(runs[1], MappingProxyType)
+
+
+def test_record_data_cannot_be_changed_through_nested_values() -> None:
+    runs = ["A"]
+    ev = evidence(data={"runs": runs, "config": {"split": "a"}})
+    runs.append("B")
+    assert ev.data["runs"] == ("A",)
+    config = ev.data["config"]
+    assert isinstance(config, MappingProxyType)
+    with pytest.raises(TypeError):
+        config["split"] = "b"  # type: ignore[index]

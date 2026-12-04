@@ -104,7 +104,7 @@ def test_observation_round_trips_its_evidence(adapter: EventAdapter) -> None:
     assert ev.claim == raw.claim
     assert ev.observed_at == EARLIER
     assert ev.refs == raw.refs
-    assert dict(ev.data) == {"runs": ["A", "B"]}
+    assert dict(ev.data) == {"runs": ("A", "B")}
 
 
 def test_identical_observations_share_an_id(adapter: EventAdapter) -> None:

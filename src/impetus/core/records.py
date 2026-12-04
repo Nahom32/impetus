@@ -1,7 +1,9 @@
 """Core records shared by every module.
 
-All records are frozen dataclasses. Mapping fields are copied into read-only
-proxies on construction, so a record handed to a plugin cannot be mutated.
+All records are frozen dataclasses. Free-form mapping fields (``data``,
+``payload``) are deep-frozen on construction: nested mappings become read-only
+proxies and lists become tuples, so a record handed to a plugin cannot be
+mutated through anything it contains.
 Timestamps must be timezone-aware.
 """
 
@@ -31,8 +33,22 @@ from impetus.core.lifecycle import (
 )
 
 
+def deep_freeze(value: object) -> object:
+    """A read-only copy: mappings become proxies, lists and tuples become tuples,
+    sets become frozensets, recursively. Other values are returned as is."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: deep_freeze(item) for key, item in value.items()})
+    if isinstance(value, list | tuple):
+        return tuple(deep_freeze(item) for item in value)
+    if isinstance(value, set | frozenset):
+        return frozenset(deep_freeze(item) for item in value)
+    return value
+
+
 def _freeze(record: object, name: str, value: Mapping[str, object]) -> None:
-    object.__setattr__(record, name, MappingProxyType(dict(value)))
+    """Store a free-form mapping field as a deeply read-only copy, so nothing
+    reachable from a record can be changed in place."""
+    object.__setattr__(record, name, deep_freeze(value))
 
 
 def _require_aware(name: str, value: datetime | None) -> None:
