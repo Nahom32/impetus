@@ -108,8 +108,24 @@ class Tally:
     usage: Usage = field(default_factory=Usage)
 
 
+class LiveBudgetExceededError(RuntimeError):
+    """A live call would go past the tokens allowed for live calls to a model."""
+
+
+@dataclass
+class LiveLimit:
+    """How many tokens live calls to one model may use in all; shared by every
+    recorder of that model, so the cap holds across samples and levels."""
+
+    tokens: float
+    spent: float = 0.0
+
+
 class RecordedModel:
-    """A ``ModelClient`` that replays recorded replies, or records live ones."""
+    """A ``ModelClient`` that replays recorded replies, or records live ones.
+
+    With a ``limit``, a live call is refused once the model's live calls have
+    used that many tokens; what was recorded so far stays recorded."""
 
     def __init__(
         self,
@@ -120,9 +136,11 @@ class RecordedModel:
         live: ModelClient | None = None,
         mode: Mode = Mode.REPLAY,
         sample: int = 0,
+        limit: LiveLimit | None = None,
     ) -> None:
         if mode is Mode.RECORD and live is None:
             raise ValueError("recording needs a live model client")
+        self._limit = limit
         self.provider = provider
         self.model = model
         self._cassette = cassette
@@ -141,7 +159,14 @@ class RecordedModel:
                     f"no recorded reply (sample {self._sample}) for {self.provider}/{self.model};"
                     " run with --record"
                 )
+            if self._limit is not None and self._limit.spent >= self._limit.tokens:
+                raise LiveBudgetExceededError(
+                    f"live calls to {self.provider}/{self.model} have used"
+                    f" {self._limit.spent:.0f} of the {self._limit.tokens:.0f} tokens allowed"
+                )
             reply = self._live.complete(prompt, system=system)
+            if self._limit is not None:
+                self._limit.spent += reply.usage["model_tokens"]
             stored = {"text": reply.text, "model": reply.model, "usage": reply.usage.as_dict()}
             self._cassette.put(key, self._sample, stored)
             self._cassette.save()  # a paid reply is never lost to a later failure

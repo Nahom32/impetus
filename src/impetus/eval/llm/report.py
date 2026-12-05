@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import Any
 
 from impetus.core.protocols import Embedder, ModelClient
-from impetus.eval.llm.cassette import Cassette, Mode, RecordedEmbedder, RecordedModel, Tally
+from impetus.eval.llm.cassette import (
+    Cassette,
+    LiveLimit,
+    Mode,
+    RecordedEmbedder,
+    RecordedModel,
+    Tally,
+)
 from impetus.eval.llm.interpretation import SETUPS, InterpretationSuite
 from impetus.eval.llm.planner_runs import PlannerSuite
 from impetus.eval.llm.stats import Spread, spread
@@ -50,6 +57,8 @@ class Models:
     mode: Mode
     cassettes: dict[str, Cassette] = field(default_factory=dict)
     tallies: dict[str, list[Tally]] = field(default_factory=dict)
+    limits: dict[str, LiveLimit] = field(default_factory=dict)
+    """Tokens live calls to each model (by ``PROVIDER/MODEL``) may use in all."""
     _live: dict[str, ModelClient] = field(default_factory=dict)
 
     def _cassette(self, name: str) -> Cassette:
@@ -72,6 +81,7 @@ class Models:
             live=live,
             mode=self.mode,
             sample=sample,
+            limit=self.limits.get(str(name)),
         )
         self.tallies.setdefault(str(name), []).append(recorded.tally)
         return recorded
