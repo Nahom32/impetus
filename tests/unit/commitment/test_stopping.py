@@ -21,6 +21,7 @@ from impetus.core.records import (
     Outcome,
     OutcomeStatus,
     Provenance,
+    WakeOnJob,
 )
 from impetus.core.snapshot import Snapshot
 from tests.factories import NOW, OBJ, goal, held, proposal, seed
@@ -146,6 +147,27 @@ def test_deliver_concludes_the_objective(store: GoalStore) -> None:
     assert conclusion is not None
     assert conclusion.kind is ConclusionKind.DELIVERED
     assert conclusion.note == "every goal is finished"
+
+
+def test_delivering_stops_the_objectives_work_still_running(store: GoalStore) -> None:
+    running = goal(
+        "b",
+        GoalState.BLOCKED,
+        allowance=held(B),
+        attempts=1,
+        wake_conditions=(WakeOnJob(JobId("j")),),
+        outstanding_jobs=frozenset({JobId("j")}),
+    )
+    seed(store, goal("a", GoalState.SATISFIED), running)
+    with store.transaction() as uow:
+        CommitmentManager().apply(uow, decision(DecisionAction.DELIVER, None, rationale="healthy"))
+    stopped = store.snapshot().goal(B)
+    assert stopped.state is GoalState.CLOSED
+    assert stopped.closure_reason is ClosureReason.CANCELLED
+    assert stopped.closure_note == "not needed: obj_compare was delivered"
+    assert stopped.allowance == held(B)  # kept until the stopped job's usage is settled
+    [stop] = store.pending_cancels()
+    assert stop.attempt_id == attempt_id(B, 1)
 
 
 def test_partial_delivery_closes_goals_and_records_what_is_unresolved(store: GoalStore) -> None:
