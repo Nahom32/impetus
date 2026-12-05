@@ -376,6 +376,10 @@ impetus eval --llm --record --env-file .env --model asicloud/minimax/minimax-m3 
 impetus eval --llm --repeat 3 --model asicloud/minimax/minimax-m3 \
     --model gemini/gemini-3.8-flash --judge asicloud/minimax/minimax-m3 \
     --output docs/llm-evaluation.md
+
+# The paper's figures, from the simulated suite and the runs file
+# (no model calls; needs the plots extra: pip install 'impetus[plots]')
+impetus eval --plots docs/report/figures
 ```
 
 The report goes to `docs/llm-evaluation.md`, and every run to

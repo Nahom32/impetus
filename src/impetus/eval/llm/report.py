@@ -300,6 +300,7 @@ def raw(results: Sequence[Results]) -> dict[str, Any]:
                     "unnecessary": w.metrics.unnecessary,
                     "duplicates": w.metrics.duplicates_after_restart,
                     "over_budget": w.metrics.over_budget,
+                    "hours": w.metrics.makespan.total_seconds() / 3600,
                     "malformed": w.malformed,
                     "contradictions": list(w.contradictions),
                 }
@@ -321,6 +322,7 @@ def raw(results: Sequence[Results]) -> dict[str, Any]:
                     "model_tokens": p.model_tokens,
                     "over_budget": p.metrics.over_budget,
                     "duplicates": p.metrics.duplicates_after_restart,
+                    "hours": p.metrics.makespan.total_seconds() / 3600,
                 }
                 for p in r.planner.runs
             ]
