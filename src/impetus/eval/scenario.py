@@ -51,5 +51,11 @@ class Scenario:
 
     @property
     def objective_id(self) -> ObjectiveId:
+        """The objective of a scenario that has exactly one."""
         [objective] = self.config["objectives"]
         return ObjectiveId(objective["id"])
+
+    @property
+    def objective_ids(self) -> tuple[ObjectiveId, ...]:
+        """Every objective, in the order the configuration gives them."""
+        return tuple(ObjectiveId(o["id"]) for o in self.config["objectives"])

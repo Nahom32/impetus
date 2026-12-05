@@ -1,21 +1,30 @@
-"""The two systems under evaluation share this interface.
+"""The systems under evaluation share this interface.
 
 A system takes inputs, is ticked to collect results and start work, can crash
 and restart, and in the end reports what it delivered. ``applied`` lists each
 attempt result the system took in, and when, for measuring time to resume.
+
+``ImpetusSystem`` is the agent as configured. Given a ``selection``, it runs
+another goal-selection policy on exactly the same execution: the same
+admission (permissions, budget after reservations), concurrency (a goal waiting
+on its own job frees the foreground), and exactly-once dispatch with
+reconciliation after a crash. ``on_shared_executor`` makes such a system, so
+policies can be compared on goal selection alone.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
+from impetus.arbiter.selection import Selection
 from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
-from impetus.core.ids import AttemptId, DecisionId, GoalId
+from impetus.core.ids import AttemptId, DecisionId, GoalId, ObjectiveId
 from impetus.core.protocols import Embedder, ModelClient
-from impetus.core.records import ConclusionKind
+from impetus.core.records import ConclusionKind, Objective
+from impetus.core.snapshot import Snapshot
 from impetus.eval.cluster import Environment
 from impetus.events.adapter import RawInput
 from impetus.events.sources.interpretation import is_interpretation
@@ -70,17 +79,29 @@ class System(Protocol):
 
     def next_wakeup(self) -> datetime | None: ...
 
-    def delivery(self) -> Delivery: ...
+    def delivery(self) -> Delivery:
+        """What was delivered, for a run with one objective."""
+        ...
+
+    def deliveries(self) -> Mapping[ObjectiveId, Delivery]:
+        """What was delivered for each objective."""
+        ...
+
+    def owners(self) -> Mapping[GoalId, ObjectiveId]:
+        """The objective each goal served, to attribute the jobs that ran."""
+        ...
 
     def spent(self) -> Usage:
-        """What the system's own accounting says it spent."""
+        """What the system's own accounting says it spent, over every objective."""
         ...
 
 
 class ImpetusSystem:
-    """The agent as configured, on a SQLite file that survives crashes."""
+    """The agent as configured, on a SQLite file that survives crashes.
 
-    name = "impetus"
+    ``selection`` replaces impetus's goal-selection rules, and ``name`` the name
+    it is reported under; everything else is the same.
+    """
 
     def __init__(
         self,
@@ -91,7 +112,11 @@ class ImpetusSystem:
         *,
         model: ModelClient | None = None,
         embedder: Embedder | None = None,
+        selection: Selection | None = None,
+        name: str = "impetus",
     ) -> None:
+        self.name = name
+        self._selection = selection
         self._config = config
         self._clock = clock
         self._cluster = cluster
@@ -120,6 +145,7 @@ class ImpetusSystem:
             embedder=self._embedder,
             new_goal_id=lambda: GoalId(goals.next()),
             new_decision_id=lambda: DecisionId(decisions.next()),
+            selection=self._selection,
         )
         _, steps = self.runtime.agent.start()
         self._record(steps)
@@ -143,8 +169,17 @@ class ImpetusSystem:
         return self.runtime.agent.next_timer()
 
     def delivery(self) -> Delivery:
+        [delivery] = self.deliveries().values()
+        return delivery
+
+    def deliveries(self) -> dict[ObjectiveId, Delivery]:
         snapshot = self.runtime.store.snapshot()
-        [objective] = snapshot.objectives.values()
+        return {o.id: self._delivered(o, snapshot) for o in snapshot.objectives.values()}
+
+    def owners(self) -> dict[GoalId, ObjectiveId]:
+        return {g.id: g.objective_id for g in self.runtime.store.snapshot().goals.values()}
+
+    def _delivered(self, objective: Objective, snapshot: Snapshot) -> Delivery:
         domain = self.runtime.domain
         check = domain.delivery if domain else None
         passes = check is not None and check.ready(objective, snapshot) is not None
@@ -160,8 +195,10 @@ class ImpetusSystem:
         return Delivery(kind, conclusion.at, passes, conclusion.unresolved)
 
     def spent(self) -> Usage:
-        [objective] = self.runtime.store.snapshot().objectives.values()
-        return objective.budget.spent
+        total = Usage()
+        for objective in self.runtime.store.snapshot().objectives.values():
+            total = total + objective.budget.spent
+        return total
 
     def _record(self, steps: list[Step]) -> None:
         for step in steps:
@@ -179,6 +216,18 @@ class ImpetusSystem:
                 self.activity.exclusions.update(
                     a.reason.split("; ")[0] for a in decision.alternatives if not a.eligible
                 )
+
+
+def on_shared_executor(
+    name: str, selection: Selection
+) -> Callable[[Config, ManualClock, Environment, Path], ImpetusSystem]:
+    """A system that selects goals with ``selection`` and executes exactly as
+    impetus does, reported as ``name``."""
+
+    def make(config: Config, clock: ManualClock, cluster: Environment, path: Path) -> ImpetusSystem:
+        return ImpetusSystem(config, clock, cluster, path, selection=selection, name=name)
+
+    return make
 
 
 class _Numbered:

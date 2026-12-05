@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from impetus.arbiter.policy import RuleArbiter
+from impetus.arbiter.selection import Selection
 from impetus.arbiter.urgency import UrgencyEstimator
 from impetus.capabilities.registry import SkillRegistry
 from impetus.capabilities.skill import Skill
@@ -70,13 +71,16 @@ def build(
     embedder: Embedder | None = None,
     new_goal_id: Callable[[], GoalId] | None = None,
     new_decision_id: Callable[[], DecisionId] | None = None,
+    selection: Selection | None = None,
 ) -> Runtime:
     """Wire an agent from ``config``. Passing ``clock``, ``store``, ``executor``,
     ``model``, or ``embedder`` overrides what the configuration would build.
 
     The model and embedder are built from ``[model]`` and ``[embedder]`` only
     if something enabled needs them. ``new_goal_id`` and ``new_decision_id``
-    replace the random IDs, e.g. for reproducible evaluation runs.
+    replace the random IDs, e.g. for reproducible evaluation runs. ``selection``
+    replaces impetus's goal-selection rules (ranking, switching, stopping) with
+    another policy, which then runs on everything else unchanged.
     """
     if clock is None:
         clock = ManualClock(config.simulated_time) if config.simulated_time else SystemClock()
@@ -92,12 +96,16 @@ def build(
         executor = build_executor(config, clock, providers.model)
 
     _introduce_objectives(store, config.objectives, clock)
+    policy = selection or Selection()
     agent = Agent(
         store,
         clock,
         motives=motives,
         capabilities=capabilities,
         arbiter=RuleArbiter(
+            ranker=policy.ranker,
+            switching=policy.switching,
+            stopping=policy.stopping,
             urgency=UrgencyEstimator(margin=config.deadline_warning),
             delivery=domain.delivery if domain else None,
             new_goal_id=new_goal_id or ids.new_goal_id,
