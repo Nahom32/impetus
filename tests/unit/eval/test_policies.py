@@ -165,21 +165,21 @@ def test_the_scheduler_policy_bundles_its_parts() -> None:
 
 
 def test_the_experiment_keeps_the_rule_it_ran_with() -> None:
-    from impetus.arbiter.selection import Selection
     from impetus.arbiter.switching import SwitchingPolicy
     from impetus.eval.policies import POLICIES, STRICT_SWITCHING
 
     assert POLICIES["impetus"].switching == SwitchingPolicy(slack_alone_interrupts=True)
     assert not POLICIES["impetus"].lookahead
-    assert Selection().switching == STRICT_SWITCHING.switching
+    assert STRICT_SWITCHING.switching == SwitchingPolicy(slack_alone_interrupts=False)
     assert not STRICT_SWITCHING.lookahead
 
 
-def test_the_default_is_strict_switching_with_lookahead() -> None:
+def test_the_default_is_the_rule_the_experiments_ran_with() -> None:
     from impetus.arbiter.selection import Selection
-    from impetus.eval.policies import LOOKAHEAD
+    from impetus.eval.policies import AS_RUN, LOOKAHEAD
 
     default = Selection()
-    assert (default.switching, default.lookahead) == (LOOKAHEAD.switching, True)
+    assert (default.switching, default.lookahead) == (AS_RUN.switching, False)
+    assert LOOKAHEAD.lookahead  # an option, pinned explicitly
     for pinned in (FIFO, DEADLINE_SCHEDULER):
         assert not pinned.lookahead

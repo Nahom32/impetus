@@ -281,3 +281,17 @@ now replays exactly, with no keys, from the fixed code. What changed:
   worked example under impetus only, still successful in all three samples,
   with more decisions (24.7 against 21 on average) and tokens. Every success
   count is unchanged.
+
+### Default reverted
+
+After this test, impetus's default switching rule reverted to the one every
+experiment ran with: switching on less slack, judged on the next step
+(`Selection()`, equal to `eval.policies.AS_RUN`). Across the fifteen
+scenarios of the three held-out workflows it was valid in all fifteen, at the
+cost of five unwarranted switches (a re-ramp each); strict switching with
+lookahead was valid in thirteen with one, and without lookahead in ten with
+none. A missed deadline costs an invalid delivery, an unwarranted switch only
+a re-ramp. Strict switching and lookahead remain available
+(`SwitchingPolicy(slack_alone_interrupts=False)`, `Selection(lookahead=True)`).
+A rule that judges objectives' deadlines jointly and counts the progress of
+running work is left as a declared variant for a fourth workflow.
