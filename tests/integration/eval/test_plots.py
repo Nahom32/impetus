@@ -60,6 +60,7 @@ def test_figures_need_only_the_runs_they_draw(tmp_path: Path) -> None:
 def test_the_command_draws_into_the_directory_given(tmp_path: Path) -> None:
     assert main(["eval", "--plots", str(tmp_path), "--runs", str(RUNS)]) == 0
     assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "c1-lookahead.pdf",
         "g4-lookahead.pdf",
         "goal-selection.pdf",
         "h2-strict-switching.pdf",
@@ -74,11 +75,12 @@ def test_the_command_draws_into_the_directory_given(tmp_path: Path) -> None:
 def test_the_goal_selection_figures_are_drawn_from_the_live_runs(tmp_path: Path) -> None:
     live = Path("docs/goal-selection-live-runs.json")
     paths = write_figures(RUNS, tmp_path, simulated=evaluate(SUITE[:1]), live_runs=live)
-    assert [p.name for p in paths][-4:] == [
+    assert [p.name for p in paths][-5:] == [
         "goal-selection.pdf",
         "h4-timeline.pdf",
         "h2-strict-switching.pdf",
         "g4-lookahead.pdf",
+        "c1-lookahead.pdf",
     ]
     assert all(_is_pdf(p) for p in paths)
 

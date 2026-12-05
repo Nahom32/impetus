@@ -298,7 +298,7 @@ def planner_cost_figure(runs: Runs, path: Path) -> Path:
 
 POLICY_COLORS = {"impetus": "#257de0", "fifo": "#f47230", "deadline scheduler": "#00b894"}
 """Categorical slots 1 to 3, which hold apart as a set (all pairs)."""
-OBJECTIVE_COLORS = {"feature": "#6a4ce2", "incident": "#f2a600"}
+OBJECTIVE_COLORS = {"feature": "#6a4ce2", "incident": "#f2a600", "third": "#00b894"}
 POLICY_NAMES = {
     "impetus": "impetus",
     "fifo": "FIFO",
@@ -306,6 +306,8 @@ POLICY_NAMES = {
     "impetus (strict switching)": "strict switching",
     "strict switching": "strict switching",
     "strict switching with lookahead": "with lookahead",
+    "lookahead": "lookahead",
+    "as run (less slack)": "less slack (default)",
 }
 SETTINGS = (
     ("simulation", None, None),
@@ -365,6 +367,11 @@ def goal_selection_figure(
 
 OPS_OBJECTIVES = {"obj_feature": "feature F", "obj_incident": "incident"}
 EDITORIAL_OBJECTIVES = {"obj_report": "report", "obj_second": "brief"}
+CASEWORK_OBJECTIVES = {
+    "obj_filing": "filing",
+    "obj_motion_a": "motion A",
+    "obj_motion_b": "motion B",
+}
 
 
 def timeline_figure(
@@ -377,7 +384,7 @@ def timeline_figure(
 
     Each policy has two lanes: the agent's own (foreground) work, and the
     external jobs running alongside it. ``marks`` are labelled moments (hours);
-    ``objectives`` names the scenario's two objectives, first and second.
+    ``objectives`` names the scenario's objectives (up to three), in order.
     """
     external = {
         "request a review of the feature",
@@ -385,10 +392,22 @@ def timeline_figure(
         "mitigate the outage",
         "edit the report",
         "edit the brief",
+        "have the filing reviewed",
+        "file the filing",
+        "have the motion reviewed",
+        "file the motion",
     }
-    first, second = list(objectives)
-    colors = {first: OBJECTIVE_COLORS["feature"], second: OBJECTIVE_COLORS["incident"]}
+    named = list(objectives)
+    first = named[0]
+    colors = dict(zip(named, OBJECTIVE_COLORS.values(), strict=False))
     short = {
+        "research the filing": "research",
+        "draft the filing": "draft",
+        "have the filing reviewed": "review",
+        "file the filing": "file",
+        "draft the motion": "draft",
+        "have the motion reviewed": "review",
+        "file the motion": "file",
         "draft the report": "draft",
         "edit the report": "edit",
         "finalise the report": "finalise",
@@ -417,7 +436,8 @@ def timeline_figure(
             if end is None:
                 continue
             y = row * 2 + (0.8 if execution.outcome in external else 0.0)
-            owner = second if run.owners.get(execution.goal_id) == second else first
+            owner = run.owners.get(execution.goal_id)
+            owner = owner if owner in colors else first
             left = (execution.started_at - start).total_seconds() / 3600
             width = (end - execution.started_at).total_seconds() / 3600
             stopped = execution.attempt_id in run.stopped
@@ -461,8 +481,8 @@ def timeline_figure(
     _style(ax)
     _legend(
         fig,
-        [objectives[first], objectives[second]],
-        [colors[first], colors[second]],
+        [objectives[o] for o in named],
+        [colors[o] for o in named],
     )
     return _save(fig, path)
 
@@ -522,5 +542,14 @@ def write_figures(
         g4_marks = {"brief requested": 1.0, "threatened": 2.75, "brief due": 5.0}
         made.append(
             timeline_figure(g4, out_dir / "g4-lookahead.pdf", g4_marks, EDITORIAL_OBJECTIVES)
+        )
+        from impetus.eval.third import C1
+        from impetus.eval.third import POLICIES as THIRD
+
+        third = systems({p: THIRD[p] for p in ("lookahead", "as run (less slack)")})
+        c1 = {p: simulate(C1.scenario, factory) for p, factory in third.items()}
+        c1_marks = {"motions requested": 1.0, "A due": 3.5, "B due": 3 + 40 / 60}
+        made.append(
+            timeline_figure(c1, out_dir / "c1-lookahead.pdf", c1_marks, CASEWORK_OBJECTIVES)
         )
     return made
