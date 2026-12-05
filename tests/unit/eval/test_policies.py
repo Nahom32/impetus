@@ -89,7 +89,7 @@ def test_fifo_delivers_whatever_was_done_once_drained() -> None:
     stop = WhenDrained().idle(TRIGGER, snapshot(done), [], [])
     assert (stop.action, stop.objective_id) == (DecisionAction.DELIVER, OBJ)
     # no delivery check and no partial delivery: it never delivers early
-    assert WhenDrained().ready(TRIGGER, snapshot(done), None) is None
+    assert WhenDrained().ready(TRIGGER, snapshot(done), None, [], []) is None
 
 
 def test_fifo_delivers_each_objective_in_turn_and_waits_with_nothing_queued() -> None:
