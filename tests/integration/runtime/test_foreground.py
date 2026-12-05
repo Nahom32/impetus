@@ -194,3 +194,33 @@ def test_an_external_job_starts_alongside_foreground_work_without_pausing_it(
     assert executor.started == [f"{implement}/attempt-1", f"{review}/attempt-1"]
     del LATENCY["review"]
 
+
+def test_work_that_finished_is_known_before_a_timer_at_the_same_moment(
+    store: GoalStore, clock: ManualClock
+) -> None:
+    """A deadline-near timer due as foreground work finishes must not pause
+    work that is in fact done: reports are taken before timers fire."""
+    from impetus.core.records import EventKind
+
+    seed_objective(store)
+    # a second objective whose deadline-near timer falls as the implementation ends
+    seed_objective(store, id=URGENT, deadline=clock.now() + timedelta(hours=4, minutes=30))
+    executor = SimulatedExecutor(clock, work)
+    agent = Agent(
+        store,
+        clock,
+        motives=MotiveRegistry([Capable()]),
+        capabilities=registry(skill("implement", foreground=True)),
+        arbiter=RuleArbiter(),
+        commitment=CommitmentManager(foreground=lambda capability: True),
+        executor=executor,
+    )
+    agent.handle(ask("implement", OBJ))
+    agent.collect()
+    implement = goal_for(store, "implement")
+    clock.advance(timedelta(hours=4))  # the implementation ends as the timer falls due
+    steps = agent.tick()
+    kinds = [s.event.kind for s in steps]
+    assert kinds.index(EventKind.OUTCOME) < kinds.index(EventKind.TIMER)
+    assert store.snapshot().goal(implement).state is GoalState.SATISFIED
+    assert executor.cancelled == []

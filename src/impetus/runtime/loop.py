@@ -152,13 +152,16 @@ class Agent:
         return self._follow(self._execution.collect().applied)
 
     def tick(self) -> list[Step]:
-        """Fire due timers and take executor reports round the loop.
+        """Take executor reports, then fire due timers, round the loop.
 
-        Timers that already fired are recognised and left out of the result.
-        Firing one timer can make another moot (an expired objective's goals
-        no longer need waking), so the schedule is read again after each.
+        Reports come first, so work that finished by now is known to the
+        decisions a timer prompts: a timer never interrupts work that has in
+        fact just finished. Timers that already fired are recognised and left
+        out of the result. Firing one timer can make another moot (an expired
+        objective's goals no longer need waking), so the schedule is read again
+        after each.
         """
-        steps: list[Step] = []
+        steps: list[Step] = self.collect()
         fired = True
         while fired:
             fired = False
