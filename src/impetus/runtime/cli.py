@@ -116,6 +116,19 @@ def _parser() -> argparse.ArgumentParser:
         "--cassettes", type=Path, default=Path("eval/cassettes"), help="where replies are kept"
     )
     evaluate.add_argument("--env-file", type=Path, help="read API keys from this file first")
+    evaluate.add_argument(
+        "--plots",
+        type=Path,
+        metavar="DIR",
+        help="draw the paper's figures into DIR from the simulated suite and --runs (no model"
+        " calls; needs impetus[plots])",
+    )
+    evaluate.add_argument(
+        "--runs",
+        type=Path,
+        default=Path("docs/llm-evaluation-runs.json"),
+        help="the LLM evaluation's runs file, for --plots",
+    )
 
     trace = commands.add_parser("trace", help="explain recorded decisions")
     trace.add_argument("--db", type=Path, required=True, help="the goal store's SQLite file")
@@ -312,6 +325,8 @@ def _eval_llm(args: argparse.Namespace) -> int:
 
 
 def _eval(args: argparse.Namespace) -> int:
+    if args.plots is not None:
+        return _plots(args)
     if args.llm:
         return _eval_llm(args)
     from impetus.eval.report import evaluate, render  # only when evaluating
@@ -323,6 +338,24 @@ def _eval(args: argparse.Namespace) -> int:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(report)
         print(f"wrote {args.output}")
+    return 0
+
+
+def _plots(args: argparse.Namespace) -> int:
+    from impetus.eval.plots import write_figures  # only when drawing
+
+    if not args.runs.is_file():
+        print(
+            f"impetus: no runs file at {args.runs}; run impetus eval --llm first", file=sys.stderr
+        )
+        return 2
+    try:
+        paths = write_figures(args.runs, args.plots)
+    except RuntimeError as exc:
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 2
+    for path in paths:
+        print(f"wrote {path}")
     return 0
 
 

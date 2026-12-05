@@ -11,6 +11,7 @@ anthropic = ["anthropic>=1.0"]
 minimax = ["anthropic>=1.0"]
 gemini = ["google-genai>=1.0"]
 openai = ["openai>=1.0"]
+plots = ["matplotlib>=3.8"]
 
 [project.scripts]
 impetus = "impetus.runtime.cli:main"
@@ -22,6 +23,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "import-linter>=2.1",
+    "matplotlib>=3.8",
 ]
 
 [build-system]

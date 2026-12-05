@@ -41,6 +41,10 @@
 \setlist{itemsep=1pt,topsep=3pt,leftmargin=*}
 \emergencystretch=3em
 \raggedbottom
+\renewcommand{\topfraction}{0.95}\renewcommand{\dbltopfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.85}\renewcommand{\dblfloatpagefraction}{0.85}
+\setcounter{topnumber}{3}\setcounter{dbltopnumber}{3}\setcounter{totalnumber}{5}
 \renewcommand{\abstractnamefont}{\normalfont\bfseries\color{ink}}
 \setlength{\absleftindent}{0pt}
 \setlength{\absrightindent}{0pt}
@@ -532,17 +536,11 @@ samples per scenario. To hold the judge constant, MiniMax~M3 judges both models;
 the similarity layer uses \code{BAAI/bge-base-en-v1.5}. Every reply is recorded,
 keyed by provider, model, system prompt, and prompt, with numbered samples;
 evaluation identifiers are sequential, so prompts and replays are reproducible.
-All reported results replay exactly without network access.
+All reported results replay exactly without network access, and every figure is drawn by
+the evaluation's plotting module (\code{impetus.eval.plots}) from the same recorded runs,
+without model calls.
 
 % =================================================================== 5
-\section{Results}
-\label{sec:results}
-
-Values for the model levels are mean\,{\scriptsize$\pm$}\,standard deviation over
-three samples (Level~1: over cases and samples).
-
-\subsection{Simulation}
-
 \begin{table*}[t]
 \centering\small
 \caption{Simulation, per scenario (I = \impetus{}, Q = task queue). Resources
@@ -575,22 +573,12 @@ Scenario & Sys & Delivery & Valid & Calls & Unn. & Dup. & Resources & Resume & D
 \end{tabular}}
 \end{table*}
 
-\Cref{tab:sim} gives the results. \impetus{} delivered validly in all eight
-scenarios; each of the queue's four failures traces to one of its five
-behaviours. In the worked example the queue ran the newly found explainer
-(behaviour~1), overran the budget (3), and presented results on different splits
-as a comparison; \impetus{} deferred the explainer, excluded the corrective rerun
-as over budget, and delivered the comparable subset, stating ``rerun explainer B
-on split-1: over budget: 3 gpu\_hours needed, 1 left''. Under crashes, the queue
-re-ran jobs still running on the cluster (5), whereas \impetus{} reconciled and,
-in research, resumed 5--30 minutes after restarting instead of 1--4 hours. In
-support, both resolved the known-issue ticket at equal cost, but the customer
-received the workaround after 10 minutes from \impetus{} against four hours from
-the queue, which waited on logs before anything else (2). On the single run, both
-systems did identical work in identical time; \impetus{}'s only overhead was five
-recorded decisions (RQ4).
-
-\subsection{Level 1: interpretation}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/simulation.pdf}
+\caption{Simulation: budget used and unnecessary jobs per scenario. The dashed line is the objective's budget; the queue crosses it in four scenarios, \impetus{} in none.}
+\label{fig:sim}
+\end{figure*}
 
 \begin{table*}[t]
 \centering\small
@@ -620,16 +608,12 @@ Setup & Variant & P & R & A & P & R & A & Model calls \\
 \end{tabular}}
 \end{table*}
 
-Both models resisted misleading messages completely (\cref{tab:l1}). Gemini read
-paraphrases perfectly and never extracted a wrong fact from noisy text, but both
-models recovered the facts of misspelt messages only half of the time, and
-decision agreement on original messages was 0.75 for both. The layered setup cut
-model calls on original messages by a quarter (2.0 to 1.5) with equal or better
-extraction; at the configured threshold of 0.85 the similarity layer itself never
-answered. Interpretation is the weakest stage of the pipeline: when a message is
-misread, the motives act on the wrong facts however good the arbitration.
-
-\subsection{Level 2: the world as a language model}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/interpretation.pdf}
+\caption{Level 1: extraction precision, recall, and decision agreement per message variant for each model (model-only setup; mean over cases and samples).}
+\label{fig:l1}
+\end{figure*}
 
 \begin{table}[t]
 \centering\small
@@ -658,38 +642,19 @@ total valid & \textbf{21} & 12 & & & & & & \\
 \end{tabular}}
 \end{table}
 
-With a model deciding every result (\cref{tab:l2}), the simulated pattern held
-exactly, and identically for both models: \impetus{} was valid in all 21
-scenario--samples with no unnecessary or duplicated work, while the queue failed
-the same four scenarios, exceeding the budget in each. The world models were
-consistent across samples; one contradiction of the facts recurred in the
-worked-example worlds and affected both systems equally.
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/planner-success.pdf}
+\caption{Level 3: successful runs (of 3) per scenario when a language-model agent does the work and either \impetus{} or the task queue chooses what it works on, for each model.}
+\label{fig:l3success}
+\end{figure*}
 
-\subsection{Level 3: the language model as planner}
-
-\begin{table}[t]
-\centering\small
-\setlength{\tabcolsep}{4pt}
-\caption{Level 3: successful runs (of 3) when a language-model agent does the
-work and either the queue (Q) or \impetus{} (I) chooses what it works on.}
-\label{tab:l3success}
-\begin{tabular}{@{}l cc cc@{}}
-\toprule
- & \multicolumn{2}{c}{MiniMax M3} & \multicolumn{2}{c}{Gemini 3.8 Flash} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Scenario & I & Q & I & Q \\
-\midrule
-three runs, agreeing & 3 & 3 & 3 & 3 \\
-worked example & \textbf{2} & 0 & \textbf{3} & 0 \\
-three runs, two crashes & \textbf{3} & 0 & \textbf{3} & 0 \\
-ticket resolved & 3 & 2 & 3 & 3 \\
-ticket resolved, crash & 3 & 2 & 3 & 3 \\
-ticket, reproduction & 2 & 2 & \textbf{3} & 0 \\
-\midrule
-total & \textbf{16} & 9 & \textbf{18} & 9 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/planner-cost.pdf}
+\caption{Level 3: hours to deliver and model tokens per run (mean and standard deviation over three samples), for each model.}
+\label{fig:l3cost}
+\end{figure*}
 
 \begin{table*}[t]
 \centering\small
@@ -716,7 +681,53 @@ ticket, reproduction & 4 & \msd{4.0}{1.7} & \msd{4.50}{0.43} & \msd{4.19}{0.82} 
 \end{tabular}}
 \end{table*}
 
-With the model doing the work (\cref{tab:l3success,tab:l3detail}), \impetus{}
+\section{Results}
+\label{sec:results}
+
+Values for the model levels are mean\,{\scriptsize$\pm$}\,standard deviation over
+three samples (Level~1: over cases and samples).
+
+\subsection{Simulation}
+
+\Cref{tab:sim,fig:sim} give the results. \impetus{} delivered validly in all eight
+scenarios; each of the queue's four failures traces to one of its five
+behaviours. In the worked example the queue ran the newly found explainer
+(behaviour~1), overran the budget (3), and presented results on different splits
+as a comparison; \impetus{} deferred the explainer, excluded the corrective rerun
+as over budget, and delivered the comparable subset, stating ``rerun explainer B
+on split-1: over budget: 3 gpu\_hours needed, 1 left''. Under crashes, the queue
+re-ran jobs still running on the cluster (5), whereas \impetus{} reconciled and,
+in research, resumed 5--30 minutes after restarting instead of 1--4 hours. In
+support, both resolved the known-issue ticket at equal cost, but the customer
+received the workaround after 10 minutes from \impetus{} against four hours from
+the queue, which waited on logs before anything else (2). On the single run, both
+systems did identical work in identical time; \impetus{}'s only overhead was five
+recorded decisions (RQ4).
+
+\subsection{Level 1: interpretation}
+
+Both models resisted misleading messages completely (\cref{tab:l1,fig:l1}). Gemini read
+paraphrases perfectly and never extracted a wrong fact from noisy text, but both
+models recovered the facts of misspelt messages only half of the time, and
+decision agreement on original messages was 0.75 for both. The layered setup cut
+model calls on original messages by a quarter (2.0 to 1.5) with equal or better
+extraction; at the configured threshold of 0.85 the similarity layer itself never
+answered. Interpretation is the weakest stage of the pipeline: when a message is
+misread, the motives act on the wrong facts however good the arbitration.
+
+\subsection{Level 2: the world as a language model}
+
+With a model deciding every result (\cref{tab:l2}), the simulated pattern held
+exactly, and identically for both models: \impetus{} was valid in all 21
+scenario--samples with no unnecessary or duplicated work, while the queue failed
+the same four scenarios, exceeding the budget in each. The world models were
+consistent across samples; one contradiction of the facts recurred in the
+worked-example worlds and affected both systems equally.
+
+\subsection{Level 3: the language model as planner}
+
+
+With the model doing the work (\cref{fig:l3success,fig:l3cost} and \cref{tab:l3detail}), \impetus{}
 succeeded in 16 of 18 runs with MiniMax~M3 and 18 of 18 with Gemini~3.8~Flash;
 the queue succeeded in 9 of 18 with either model. The research gap is the largest
 and appears with both models: the queue failed every sample of the worked example
@@ -850,12 +861,15 @@ uv run impetus eval --llm --repeat 3 \
     --model gemini/gemini-3.8-flash \
     --judge asicloud/minimax/minimax-m3 \
     --output docs/llm-evaluation.md
+uv run impetus eval \
+    --plots docs/report/figures
 \end{verbatim}
 }
 
 \noindent Recording live replies adds \code{--record} and
 \code{--env-file .env} with \code{ASI\_API\_KEY} and \code{GEMINI\_API\_KEY}, and
-requires the \code{openai} and \code{gemini} extras. Per-run data are in
+requires the \code{openai} and \code{gemini} extras; drawing the figures requires the
+\code{plots} extra (matplotlib). Per-run data are in
 \code{docs/llm-evaluation-runs.json} and recorded replies in
 \code{eval/cassettes/}. The replayed evaluation makes 834 MiniMax and 844 Gemini
 model calls and 480 embedding calls.
