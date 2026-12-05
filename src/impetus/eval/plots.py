@@ -299,7 +299,12 @@ def planner_cost_figure(runs: Runs, path: Path) -> Path:
 POLICY_COLORS = {"impetus": "#257de0", "fifo": "#f47230", "deadline scheduler": "#00b894"}
 """Categorical slots 1 to 3, which hold apart as a set (all pairs)."""
 OBJECTIVE_COLORS = {"feature": "#6a4ce2", "incident": "#f2a600"}
-POLICY_NAMES = {"impetus": "impetus", "fifo": "FIFO", "deadline scheduler": "deadline scheduler"}
+POLICY_NAMES = {
+    "impetus": "impetus",
+    "fifo": "FIFO",
+    "deadline scheduler": "deadline scheduler",
+    "impetus (strict switching)": "strict switching",
+}
 SETTINGS = (
     ("simulation", None, None),
     ("Level 2, MiniMax M3", "asicloud/minimax/minimax-m3", "level 2"),
@@ -468,8 +473,8 @@ def write_figures(
     ]
     if live_runs is not None:
         from impetus.eval import goal_selection
-        from impetus.eval.held_out import H4
-        from impetus.eval.policies import systems
+        from impetus.eval.held_out import H2, H4
+        from impetus.eval.policies import POLICIES, VARIANTS, systems
         from impetus.eval.simulate import simulate
 
         live = json.loads(live_runs.read_text())
@@ -480,4 +485,8 @@ def write_figures(
         h4 = {p: simulate(H4, systems()[p]) for p in order}
         marks = {"alert": 1.0, "verified healthy": 1 + 55 / 60, "incident due": 2.5}
         made.append(timeline_figure(h4, out_dir / "h4-timeline.pdf", marks))
+        variant = systems({"impetus": POLICIES["impetus"], **VARIANTS})
+        h2 = {p: simulate(H2, factory) for p, factory in variant.items()}
+        due = {"alert (SEV-4)": 1.0, "incident due": 7.0}
+        made.append(timeline_figure(h2, out_dir / "h2-strict-switching.pdf", due))
     return made
