@@ -242,3 +242,56 @@ A rule that interrupts only for a threatened deadline needs both: threat
 judged on the objective's remaining work, and a timer when a waiting
 goal becomes threatened. Either change would be a new, declared variant, to
 be tested on a workflow that did not motivate it.
+
+## Declared variant: strict switching with lookahead
+
+Declared after the results above, before it is built or run. Both misses came
+from the two causes named before the run. The variant addresses both; nothing
+else changes.
+
+1. **Threat on remaining work.** A domain pack may estimate how much work an
+   objective has left, including steps not yet proposed (for a piece of
+   writing: every step not yet done; for paused work, what its checkpoint
+   says is left). Urgency then judges a goal's slack against the larger of its
+   own duration and its objective's remaining work.
+2. **A timer when an objective becomes threatened.** Each open objective with
+   such an estimate gets a `threatened` timer at its deadline, minus the
+   30-minute margin, minus its remaining work, so a decision runs when its
+   slack reaches the margin, not only 30 minutes before the deadline.
+
+It is a property of the selection policy (`Selection(lookahead=True)`), off
+unless enabled, so the published reports keep the policies they were run
+with. The `editorial` and `ops` packs provide the estimate; the research and
+support packs do not, so the variant cannot change the eight scenarios of
+`docs/evaluation.md`.
+
+**Predictions** (strict switching with lookahead):
+
+| | Prediction |
+|---|---|
+| G1 | valid, no switch (the brief's slack at 1:00 is 3 h 45 min; it starts at 4:00 anyway) |
+| G2 | valid, switch at 1:00 (the brief's slack is 15 minutes: threatened) |
+| G3 | valid, **one switch at 3:45**: the timer fires when the brief's slack reaches 30 minutes, 15 minutes before the report's draft would finish |
+| G4 | valid, switch at 2:45 (the timer), before the latest start of 3:15 |
+| G5 | valid, switch at 1:00 |
+| H1–H5 | valid in all five, as now; no switch in H2 |
+| Earlier evaluation | unchanged in all eight scenarios |
+
+G3 is a predicted cost: keeping the report would have finished the brief
+15 minutes before its deadline, inside the margin the threat rule itself
+uses, so the variant switches where the pre-registered answer for G3 is not
+to.
+
+**What counts as breaking something**, in which case impetus's default
+reverts to the rule the goal-selection experiment ran with (switching on less
+slack) and the variant is not adopted:
+
+- any scenario, in H1–H5, G1–G5, or the earlier evaluation, that is valid
+  under the current default and invalid under the variant;
+- any change at all in the earlier evaluation's eight scenarios;
+- an unwarranted switch in H2, the case strict switching was adopted for;
+- any unwarranted switch beyond the one predicted in G3.
+
+If none of these happens, the variant becomes the default. Since G1–G5 and
+H1–H5 both motivated it, passing them shows it breaks nothing measured, not
+that it generalises; a third workflow would be needed for that.
