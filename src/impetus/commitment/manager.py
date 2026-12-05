@@ -161,6 +161,13 @@ class CommitmentManager:
                     at=decision.decided_at,
                     note=decision.rationale,
                 )
+                # what is still open is no longer needed: stop it, and settle what it used
+                close_open_goals(
+                    session,
+                    decision.objective_id,
+                    ClosureReason.CANCELLED,
+                    default_note=f"not needed: {decision.objective_id} was delivered",
+                )
             case DecisionAction.DELIVER_PARTIAL:
                 assert decision.objective_id is not None
                 _deliver_partially(session, decision, proposals)

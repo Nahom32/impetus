@@ -15,7 +15,8 @@ from impetus.core.clock import ManualClock
 from impetus.core.ids import GoalId, ObjectiveId
 from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import GoalStore
-from impetus.core.records import Goal
+from impetus.core.records import Goal, Objective
+from impetus.core.snapshot import Snapshot
 from impetus.events.sources.user import UserRequest
 from impetus.execution.simulated import JobSpec, SimulatedExecutor
 from impetus.motives.registry import MotiveRegistry
@@ -96,3 +97,44 @@ def test_foreground_work_is_paused_for_more_important_work_and_resumed(
     assert clock.now() - start == timedelta(hours=4, minutes=30)
     # one hour before the pause, three after it: the four hours of work, once
     assert done.objective(OBJ).budget.spent == Usage(gpu_hours=4)
+
+
+class DoneWhenAllSatisfied:
+    """Deliver an objective once it has work and all of it is done."""
+
+    def ready(self, objective: Objective, snapshot: Snapshot) -> str | None:
+        goals = snapshot.goals_for(objective.id)
+        if goals and all(g.state is GoalState.SATISFIED for g in goals):
+            return "all done"
+        return None
+
+
+def test_delivering_one_objective_resumes_the_others_paused_work_at_once(
+    store: GoalStore, clock: ManualClock
+) -> None:
+    seed_objective(store)
+    seed_objective(store, id=URGENT, priority=3)
+    executor = SimulatedExecutor(clock, work)
+    agent = Agent(
+        store,
+        clock,
+        motives=MotiveRegistry([Requests()]),
+        capabilities=registry(skill("validate", foreground=True)),
+        arbiter=RuleArbiter(delivery=DoneWhenAllSatisfied()),
+        commitment=CommitmentManager(foreground=lambda capability: True),
+        executor=executor,
+    )
+    agent.handle(ask("implement", OBJ))
+    agent.collect()
+    clock.advance(timedelta(hours=1))
+    agent.handle(ask("triage", URGENT))
+    agent.collect()
+    implement = goal_for(store, "implement")
+
+    clock.advance(timedelta(minutes=30))
+    [*_, done] = agent.collect()  # the triage finishes: the urgent objective is delivered
+    assert store.snapshot().objective(URGENT).conclusion is not None
+    # ...and the paused implementation resumes in the same step, not at some later event
+    assert store.snapshot().goal(implement).state is GoalState.ACTIVE
+    assert executor.started[-1] == f"{implement}/attempt-2"
+    assert [d.action.value for d in done.decisions] == ["deliver", "dispatch"]

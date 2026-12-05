@@ -265,6 +265,24 @@ def test_work_that_can_never_run_here_does_not_hold_back_partial_delivery() -> N
     assert excluded[blocked_by_scope.dedup_key] == "no capability named teleport"
 
 
+def test_one_objective_is_delivered_partially_while_another_has_work() -> None:
+    other = ObjectiveId("obj_other")
+    busy = goal("b", GoalState.READY, objective_id=other, required_capability="validate")
+    too_big = proposal("rerun", required_capability="rerun", estimated_cost=Usage(gpu_hours=50))
+    snap = snapshot(goal("a", GoalState.SATISFIED), busy, objectives=(obj(), obj(id=other)))
+    decision = decide(snap, too_big)
+    # the stuck objective is concluded at once, rather than waiting for the other to finish
+    assert (decision.action, decision.objective_id) == (DecisionAction.DELIVER_PARTIAL, OBJ)
+    assert "every remaining path exceeds the budget ('rerun')" in decision.rationale
+
+
+def test_an_objective_with_work_left_is_not_delivered_partially() -> None:
+    queued = goal("q", GoalState.READY, required_capability="validate")
+    too_big = proposal("rerun", required_capability="rerun", estimated_cost=Usage(gpu_hours=50))
+    snap = snapshot(goal("a", GoalState.SATISFIED), queued, objectives=(obj(),))
+    assert decide(snap, too_big).action is DecisionAction.DISPATCH
+
+
 def test_mixed_exclusions_that_may_change_do_not_deliver_partially() -> None:
     prerequisite = goal("p", GoalState.READY, required_capability="search")
     waiting = goal("w", GoalState.READY, dependencies=frozenset({GoalId("p")}))

@@ -207,7 +207,7 @@ class Agent:
                 applied = self._commitment.apply(uow, decision, proposals)
                 decisions.append(decision)
                 transitions += applied.transitions
-                if not _settled_without_starting(applied):
+                if not _decide_again(applied, uow.snapshot()):
                     break
                 proposals = ()  # already adopted; decide again on what that changed
         delivery = None if self._execution is None else self._execution.send()
@@ -221,9 +221,17 @@ class Agent:
         )
 
 
-def _settled_without_starting(applied: Commitment) -> bool:
-    """A dispatch or continue that started nothing but finished a goal, e.g. a
-    woken goal found already done. What to do next is still open."""
+def _decide_again(applied: Commitment, snapshot: Snapshot) -> bool:
+    """Whether what was decided leaves the next step still open.
+
+    - A dispatch or continue that started nothing but finished a goal (a woken
+      goal found already done).
+    - A delivery, full or partial, while another objective is still open:
+      concluding one objective can wake or free another's work, which should
+      start now rather than at some later event.
+    """
+    if applied.decision.action in (DecisionAction.DELIVER, DecisionAction.DELIVER_PARTIAL):
+        return any(not o.concluded for o in snapshot.objectives.values())
     return (
         applied.decision.action in (DecisionAction.DISPATCH, DecisionAction.CONTINUE)
         and applied.dispatch is None

@@ -132,7 +132,8 @@ class RuleArbiter:
         assessed: list[Assessed],
         waiting: list[Waiting],
     ) -> _Choice:
-        if (ready := self._stopping.ready(trigger, snapshot, self._delivery)) is not None:
+        ready = self._stopping.ready(trigger, snapshot, self._delivery, assessed, waiting)
+        if ready is not None:
             return _stopped(ready)
         if not ranked:
             return _stopped(self._stopping.idle(trigger, snapshot, assessed, waiting))

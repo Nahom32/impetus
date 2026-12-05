@@ -72,6 +72,11 @@ class Cluster:
         )
 
     @property
+    def stopped(self) -> dict[AttemptId, datetime]:
+        """When each attempt stopped before finishing was stopped."""
+        return dict(self.executor.stopped_at)
+
+    @property
     def executions(self) -> list[Execution]:
         """Every job started, with what it actually cost."""
         return [

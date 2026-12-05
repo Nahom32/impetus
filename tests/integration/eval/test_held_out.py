@@ -41,6 +41,23 @@ from impetus.runtime.build import build_parts
 from impetus.runtime.config import parse
 
 
+def test_the_outcome_names_are_the_packs() -> None:
+    from impetus.domains.ops import settings as pack
+    from impetus.eval import held_out
+
+    for name in (
+        "IMPLEMENT",
+        "TESTS",
+        "REVIEW",
+        "DEPLOY",
+        "TRIAGE",
+        "MITIGATE",
+        "VERIFY",
+        "ROOT_CAUSE",
+    ):
+        assert getattr(held_out, name) == getattr(pack, name), name
+
+
 def test_five_scenarios_on_the_ops_pack() -> None:
     assert [s.name.split(":")[0] for s in HELD_OUT] == ["H1", "H2", "H3", "H4", "H5"]
     for scenario in HELD_OUT:

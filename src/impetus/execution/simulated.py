@@ -113,6 +113,8 @@ class SimulatedExecutor:
         self._order = 0
         self.cancelled: list[AttemptId] = []
         """Attempts whose jobs were stopped before they finished."""
+        self.stopped_at: dict[AttemptId, datetime] = {}
+        """When each stopped attempt's job was stopped."""
         self.started: list[AttemptId] = []
         """Attempts in the order their jobs started; a repeat would be a duplicate execution."""
         self._progress: dict[GoalId, float] = {}
@@ -225,6 +227,7 @@ class SimulatedExecutor:
         self._schedule(cancelled)
         job.final, job.finishes_at = cancelled, now
         self.cancelled.append(attempt_id)
+        self.stopped_at[attempt_id] = now
         return True
 
     def job(self, attempt_id: AttemptId) -> JobRecord | None:

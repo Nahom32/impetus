@@ -107,7 +107,12 @@ class DeliverWhenIdle:
     """Ignores the delivery check, and delivers whenever nothing can run."""
 
     def ready(
-        self, trigger: Event, snapshot: Snapshot, delivery: DeliveryCheck | None
+        self,
+        trigger: Event,
+        snapshot: Snapshot,
+        delivery: DeliveryCheck | None,
+        assessed: Sequence[Assessed],
+        waiting: Sequence[Waiting],
     ) -> Stop | None:
         return None
 
