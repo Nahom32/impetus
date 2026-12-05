@@ -34,7 +34,7 @@ from impetus.core.protocols import (
     Interpreter,
     RemainingWork,
 )
-from impetus.core.records import Decision, DecisionAction, Event, EventKind
+from impetus.core.records import Decision, DecisionAction, Event, EventKind, Proposal
 from impetus.core.snapshot import Snapshot
 from impetus.events.adapter import RawInput
 from impetus.events.apply import Effects, EventProcessor
@@ -106,8 +106,9 @@ class Agent:
         self._deadline_warning = deadline_warning
         self._remaining_work = remaining_work
         self._delivery = delivery
-        self._deferred = False
-        """A delivery was left for the next event of the same batch to decide."""
+        self._deferred: tuple[Proposal, ...] | None = None
+        """A delivery left for the next event of the same batch to decide, with
+        the proposals the deferring event made, which that decision adopts."""
         if max_rounds < 1:
             raise ValueError("max_rounds must be at least 1")
         self._max_rounds = max_rounds
@@ -231,9 +232,10 @@ class Agent:
 
     def _deliberate(self, event: Event, effects: Effects, also: Sequence[Event] = ()) -> Step:
         reason = self._reconsider(event, effects, self.store.snapshot())
-        if reason is None and self._deferred:
+        carried = self._deferred or ()
+        if reason is None and self._deferred is not None:
             reason = "a delivery deferred to this event"
-        self._deferred = False
+        self._deferred = None
         if reason is None:
             return Step(event)
         decisions: list[Decision] = []
@@ -243,7 +245,8 @@ class Agent:
                 transitions += self._commitment.cancel(uow, event)
             transitions += self._commitment.review(uow, self.clock.now())
             round_ = self._motives.propose(event, uow.snapshot())
-            proposals = round_.proposals
+            seen = {p.dedup_key for p in round_.proposals}
+            proposals = (*round_.proposals, *(p for p in carried if p.dedup_key not in seen))
             awaited = {o for e in also if (o := _concerns(e, uow.snapshot())) is not None}
             for _ in range(self._max_rounds):
                 decision = decide(uow, self._arbiter, event, proposals, self._capabilities)
@@ -252,7 +255,7 @@ class Agent:
                     and decision.action in (DecisionAction.DELIVER, DecisionAction.DELIVER_PARTIAL)
                     and not self._checks_pass(decision.objective_id, uow.snapshot())
                 ):
-                    self._deferred = True  # a later event of this batch may propose more
+                    self._deferred = tuple(proposals)  # a later event may propose more
                     break
                 applied = self._commitment.apply(uow, decision, proposals)
                 decisions.append(decision)

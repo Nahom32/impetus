@@ -127,3 +127,22 @@ def test_a_switch_never_pauses_work_that_has_just_finished() -> None:
     assert not any(
         e.attempt_id in run.stopped for e in run.executions if e.outcome == "research the filing"
     )
+
+
+def test_a_deferred_delivery_keeps_the_proposals_of_the_event_that_deferred_it() -> None:
+    """In G1 the brief's draft and the report's edit finish at 5:00 together.
+    FIFO's first decision would deliver the report before its own report
+    proposes finalising it, so that delivery waits for the next event; the
+    brief's edit, proposed by the first event, must not be lost meanwhile."""
+    from impetus.core.ids import ObjectiveId
+    from impetus.eval.fresh import G1
+    from impetus.eval.metrics import measure
+    from impetus.eval.policies import FIFO
+    from impetus.eval.systems import on_shared_executor
+
+    run = simulate(G1.scenario, on_shared_executor("fifo", FIFO))
+    brief = [e.outcome for e in run.executions if run.owners.get(e.goal_id) == "obj_second"]
+    assert brief == ["draft the brief", "edit the brief", "finalise the brief"]
+    verdicts = measure(run).objectives
+    assert verdicts[ObjectiveId("obj_second")] == ("delivered", True)
+    assert verdicts[ObjectiveId("obj_report")] == ("delivered", True)
