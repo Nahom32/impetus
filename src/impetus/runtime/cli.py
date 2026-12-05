@@ -128,6 +128,11 @@ def _parser() -> argparse.ArgumentParser:
         help="run the strict switching confirmation test on its fresh workflow (no model calls)",
     )
     evaluate.add_argument(
+        "--third-workflow",
+        action="store_true",
+        help="run the lookahead rule's test on its third workflow (no model calls)",
+    )
+    evaluate.add_argument(
         "--variants",
         action="store_true",
         help="with --goal-selection or --fresh-workflow: run the declared variants instead"
@@ -419,6 +424,17 @@ def _eval_llm(args: argparse.Namespace) -> int:
 def _eval(args: argparse.Namespace) -> int:
     if args.plots is not None:
         return _plots(args)
+    if args.third_workflow:
+        from impetus.eval import third  # only when evaluating
+
+        text = third.report(third.evaluate())
+        if args.output is None:
+            print(text)
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(text)
+            print(f"wrote {args.output}")
+        return 0
     if args.fresh_workflow:
         from impetus.eval import fresh  # only when evaluating
 
