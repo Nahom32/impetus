@@ -102,3 +102,23 @@ def test_pruning_drops_replies_nothing_asked_for(tmp_path: Path) -> None:
     cassette.get("asked", 0)
     assert cassette.prune() == 2
     assert cassette.entries == {"asked": [{"a": 1}]}
+
+
+def test_live_calls_stop_at_the_token_cap(tmp_path: Path) -> None:
+    from impetus.eval.llm.cassette import LiveBudgetExceededError, LiveLimit
+
+    limit = LiveLimit(tokens=5)
+    model = RecordedModel(
+        Cassette.open(tmp_path / "c.json"),
+        provider="fake",
+        model="m",
+        live=FakeModelClient.always("ok"),
+        mode=Mode.RECORD,
+        limit=limit,
+    )
+    model.complete("one two three four five six")  # six tokens: now over the cap
+    assert limit.spent == 6
+    model.complete("one two three four five six")  # already recorded: no live call
+    with pytest.raises(LiveBudgetExceededError, match="used 6 of the 5 tokens allowed"):
+        model.complete("something new")
+    assert model.tally.live_calls == 1

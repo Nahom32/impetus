@@ -123,6 +123,14 @@ def _parser() -> argparse.ArgumentParser:
         " (no model calls)",
     )
     evaluate.add_argument(
+        "--max-live-tokens",
+        action="append",
+        default=[],
+        metavar="PROVIDER/MODEL=TOKENS",
+        help="with --record: stop before live calls to a model use more than this many"
+        " tokens in all (repeat per model)",
+    )
+    evaluate.add_argument(
         "--plots",
         type=Path,
         metavar="DIR",
@@ -284,6 +292,70 @@ def _load_env(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
+def _goal_selection_llm(args: argparse.Namespace) -> int:
+    """The goal-selection experiment's live levels. Records only what is missing,
+    within the token caps, and never drops other recorded replies."""
+    import json
+
+    from impetus.core.protocols import ModelClient
+    from impetus.eval.goal_selection import Result
+    from impetus.eval.llm import held_out
+    from impetus.eval.llm.cassette import (
+        CassetteMissError,
+        LiveBudgetExceededError,
+        LiveLimit,
+        Mode,
+    )
+    from impetus.eval.llm.report import ModelName, Models
+
+    if args.env_file is not None:
+        _load_env(args.env_file)
+    try:
+        models = [ModelName.parse(m) for m in (args.model or ["asicloud/minimax/minimax-m3"])]
+        judge = ModelName.parse(args.judge) if args.judge else models[0]
+        levels = [int(level) for level in args.levels.split(",") if int(level) in (2, 3)]
+        caps = {}
+        for entry in args.max_live_tokens:
+            name, _, tokens = entry.rpartition("=")
+            caps[str(ModelName.parse(name))] = LiveLimit(tokens=float(tokens))
+    except ValueError as exc:
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 2
+    store = Models(args.cassettes, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
+    results: dict[str, dict[int, list[Result]]] = {}
+
+    def judged(sample: int) -> ModelClient:
+        return store.model(judge, sample)
+
+    try:
+        for name in models:
+
+            def model(sample: int, name: ModelName = name) -> ModelClient:
+                return store.model(name, sample)
+
+            suite = held_out.HeldOutLive(
+                model_for=model, judge_for=judged, samples=args.repeat, levels=levels
+            )
+            results[str(name)] = dict(suite.run())
+    except LiveBudgetExceededError as exc:
+        store.save()
+        print(f"impetus: {exc}; what was recorded is kept (no report written)", file=sys.stderr)
+        return 1
+    except (CassetteMissError, ConfigError) as exc:
+        store.save()
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 1
+    store.save()
+    output = args.output or Path("docs/goal-selection-live.md")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(held_out.render(results, store.usage()))
+    raw = output.with_name(output.stem + "-runs.json")
+    raw.write_text(json.dumps(held_out.runs(results), indent=1) + "\n")
+    live = sum(u["live calls"] for u in store.usage().values())
+    print(f"wrote {output} and {raw} ({live:.0f} live call(s))")
+    return 0
+
+
 def _eval_llm(args: argparse.Namespace) -> int:
     from impetus.eval.llm.cassette import CassetteMissError, Mode
     from impetus.eval.llm.report import ModelName, Models, evaluate, write
@@ -333,6 +405,8 @@ def _eval_llm(args: argparse.Namespace) -> int:
 def _eval(args: argparse.Namespace) -> int:
     if args.plots is not None:
         return _plots(args)
+    if args.goal_selection and args.llm:
+        return _goal_selection_llm(args)
     if args.goal_selection:
         from impetus.eval import goal_selection  # only when evaluating
 
