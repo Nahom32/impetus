@@ -104,3 +104,40 @@ def test_a_stopped_goal_continues_from_where_it_stopped(clock: ManualClock) -> N
     assert record is not None
     clock.advance(timedelta(hours=3, minutes=59))
     assert [r for r in executor.reports() if r.outcome.is_final] == []  # a full run again
+
+
+def test_resuming_stopped_work_costs_a_re_ramp(clock: ManualClock) -> None:
+    executor = SimulatedExecutor(
+        clock,
+        JobSpec(latency=timedelta(hours=4), usage=Usage(gpu_hours=4)),
+        resume_latency=timedelta(minutes=15),
+        resume_usage=Usage(gpu_hours=0.5),
+    )
+    held_g = held(G)
+    executor.dispatch(goal("g", GoalState.ACTIVE, allowance=held_g), held_g, AID)
+    assert executor.usage(AID) == Usage(gpu_hours=4)
+    clock.advance(timedelta(hours=1))
+    executor.cancel(AID, "paused")
+    assert executor.usage(AID) == Usage(gpu_hours=1)  # what the stopped job used
+
+    resumed = attempt_id(G, 2)
+    executor.dispatch(goal("g", GoalState.ACTIVE, allowance=held_g), held_g, resumed)
+    assert executor.usage(resumed) == Usage(gpu_hours=3.5)  # three remaining, plus the re-ramp
+    executor.reports()
+    clock.advance(timedelta(hours=3, minutes=14))
+    assert [r for r in executor.reports() if r.outcome.is_final] == []
+    clock.advance(timedelta(minutes=1))
+    [done] = [r for r in executor.reports() if r.outcome.is_final]
+    assert done.outcome.usage == Usage(gpu_hours=3.5)
+    assert executor.usage(AttemptId("unknown/attempt-1")) is None
+
+    h = GoalId("h")
+    first_time = SimulatedExecutor(
+        clock, JobSpec(latency=timedelta(hours=1)), resume_latency=timedelta(minutes=15)
+    )
+    other = attempt_id(h, 1)
+    first_time.dispatch(goal("h", GoalState.ACTIVE, allowance=held(h)), held(h), other)
+    clock.advance(timedelta(hours=1))
+    record = first_time.job(other)
+    assert record is not None
+    assert record.status is JobStatus.SUCCEEDED  # no re-ramp the first time

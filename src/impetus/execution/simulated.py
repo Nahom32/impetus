@@ -3,7 +3,8 @@
 Jobs take simulated time on an injected clock, cost what their spec says, can
 fail, and report progress before their final result. A job stopped partway
 reports how much of the goal's work was done, and the goal's next attempt
-continues from there: it takes, and costs, only what remains. Reports become available
+continues from there: it takes, and costs, only what remains, plus a re-ramp
+(``resume_latency`` and ``resume_usage``) for picking the work up again. Reports become available
 as the clock passes their due time; jobs with different latencies therefore
 finish out of order, and ``reorder`` and ``redeliver_rate`` shuffle and repeat
 deliveries the way an unreliable callback channel might. A seed makes every run
@@ -86,12 +87,18 @@ class SimulatedExecutor:
         redeliver_rate: float = 0.0,
         seed: int = 0,
         name: str = "simulator",
+        resume_latency: timedelta = timedelta(0),
+        resume_usage: Usage | None = None,
     ) -> None:
         for label, rate in (("failure_rate", failure_rate), ("redeliver_rate", redeliver_rate)):
             if not 0.0 <= rate <= 1.0:
                 raise ValueError(f"{label} must be between 0 and 1")
         if jitter < timedelta(0):
             raise ValueError("jitter must not be negative")
+        if resume_latency < timedelta(0):
+            raise ValueError("resume_latency must not be negative")
+        self._resume_latency = resume_latency
+        self._resume_usage = resume_usage or Usage()
         spec = script if script is not None else JobSpec()
         self._script: Script = spec if callable(spec) else (lambda _goal, _attempt: spec)
         self._clock = clock
@@ -123,7 +130,9 @@ class SimulatedExecutor:
         if done_before:
             remaining = 1.0 - done_before
             spec = replace(
-                spec, latency=spec.latency * remaining, usage=_scaled(spec.usage, remaining)
+                spec,
+                latency=spec.latency * remaining + self._resume_latency,
+                usage=_scaled(spec.usage, remaining) + self._resume_usage,
             )
         now = self._clock.now()
         job_id = JobId(f"{self.name}-{len(self.started) + 1}")
@@ -229,6 +238,13 @@ class SimulatedExecutor:
         return replace(
             job.record, status=JobStatus(job.final.outcome.status.value), final=job.final
         )
+
+    def usage(self, attempt_id: AttemptId) -> Usage | None:
+        """What the attempt's job costs: what it used if it was stopped, and
+        otherwise its full cost, a resumed job's being what remained plus the
+        re-ramp. ``None`` if there is no such job."""
+        job = self._jobs.get(attempt_id)
+        return None if job is None else job.final.outcome.usage
 
     def reports(self) -> Sequence[Report]:
         now = self._clock.now()

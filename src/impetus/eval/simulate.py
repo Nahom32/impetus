@@ -64,7 +64,14 @@ def simulate(
     config = parse(scenario.config)
     clock = ManualClock(START)
     cluster: Environment = (
-        Cluster(clock, scenario.script) if environment is None else environment(clock)
+        Cluster(
+            clock,
+            scenario.script,
+            resume_latency=scenario.resume_latency,
+            resume_usage=scenario.resume_usage,
+        )
+        if environment is None
+        else environment(clock)
     )
     began = time.perf_counter()
     with tempfile.TemporaryDirectory() as folder:
