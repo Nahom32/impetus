@@ -444,7 +444,8 @@ def _plots(args: argparse.Namespace) -> int:
         )
         return 2
     try:
-        paths = write_figures(args.runs, args.plots)
+        live = Path("docs/goal-selection-live-runs.json")
+        paths = write_figures(args.runs, args.plots, live_runs=live if live.is_file() else None)
     except RuntimeError as exc:
         print(f"impetus: {exc}", file=sys.stderr)
         return 2
