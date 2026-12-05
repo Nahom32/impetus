@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from impetus.core.clock import ManualClock
+from impetus.core.ids import GoalId, ObjectiveId
 from impetus.eval.cluster import Cluster, Environment, Execution
 from impetus.eval.scenario import START, Scenario
 from impetus.eval.systems import Activity, Delivery, ImpetusSystem, System
@@ -43,6 +44,12 @@ class Run:
     finished_at: datetime
     wall_seconds: float
     budget_spent: dict[str, float] = field(default_factory=dict)
+    deliveries: dict[ObjectiveId, Delivery] = field(default_factory=dict)
+    """What was delivered for each objective; ``delivery`` is the first one's."""
+    limits: dict[ObjectiveId, dict[str, float]] = field(default_factory=dict)
+    """Each objective's budget; ``limit`` is the first one's."""
+    owners: dict[GoalId, ObjectiveId] = field(default_factory=dict)
+    """The objective each goal served, to attribute the jobs that ran."""
 
 
 def simulate(
@@ -79,7 +86,7 @@ def simulate(
                 system.start()
                 continue
             system.tick()
-            if system.idle() and not inputs and system.delivery().kind != "none":
+            if system.idle() and not inputs and _all_delivered(system):
                 break
             upcoming = [
                 t
@@ -98,19 +105,29 @@ def simulate(
                 break
             if soonest > now:
                 clock.advance(soonest - now)
-        delivery = system.delivery()
+        deliveries = dict(system.deliveries())
+        owners = dict(system.owners())
         spent = system.spent()
         system.crash()  # release the store before the folder goes
-    limit = config.objectives[0].budget
+    limits = {ObjectiveId(o.id): o.budget.as_dict() for o in config.objectives}
+    first = ObjectiveId(config.objectives[0].id)
     return Run(
         scenario=scenario,
         system=system.name,
-        delivery=delivery,
+        delivery=deliveries.get(first, Delivery("none")),
         executions=tuple(cluster.executions),
         activity=system.activity,
         restarts=tuple(restarts),
-        limit=limit.as_dict(),
+        limit=limits[first],
         finished_at=clock.now(),
         wall_seconds=time.perf_counter() - began,
         budget_spent=spent.as_dict(),
+        deliveries=deliveries,
+        limits=limits,
+        owners=owners,
     )
+
+
+def _all_delivered(system: System) -> bool:
+    """Whether every objective has been delivered, partially or in full."""
+    return all(d.kind != "none" for d in system.deliveries().values())

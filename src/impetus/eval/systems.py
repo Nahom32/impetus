@@ -21,9 +21,10 @@ from typing import Protocol
 from impetus.arbiter.selection import Selection
 from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
-from impetus.core.ids import AttemptId, DecisionId, GoalId
+from impetus.core.ids import AttemptId, DecisionId, GoalId, ObjectiveId
 from impetus.core.protocols import Embedder, ModelClient
-from impetus.core.records import ConclusionKind
+from impetus.core.records import ConclusionKind, Objective
+from impetus.core.snapshot import Snapshot
 from impetus.eval.cluster import Environment
 from impetus.events.adapter import RawInput
 from impetus.events.sources.interpretation import is_interpretation
@@ -78,10 +79,20 @@ class System(Protocol):
 
     def next_wakeup(self) -> datetime | None: ...
 
-    def delivery(self) -> Delivery: ...
+    def delivery(self) -> Delivery:
+        """What was delivered, for a run with one objective."""
+        ...
+
+    def deliveries(self) -> Mapping[ObjectiveId, Delivery]:
+        """What was delivered for each objective."""
+        ...
+
+    def owners(self) -> Mapping[GoalId, ObjectiveId]:
+        """The objective each goal served, to attribute the jobs that ran."""
+        ...
 
     def spent(self) -> Usage:
-        """What the system's own accounting says it spent."""
+        """What the system's own accounting says it spent, over every objective."""
         ...
 
 
@@ -158,8 +169,17 @@ class ImpetusSystem:
         return self.runtime.agent.next_timer()
 
     def delivery(self) -> Delivery:
+        [delivery] = self.deliveries().values()
+        return delivery
+
+    def deliveries(self) -> dict[ObjectiveId, Delivery]:
         snapshot = self.runtime.store.snapshot()
-        [objective] = snapshot.objectives.values()
+        return {o.id: self._delivered(o, snapshot) for o in snapshot.objectives.values()}
+
+    def owners(self) -> dict[GoalId, ObjectiveId]:
+        return {g.id: g.objective_id for g in self.runtime.store.snapshot().goals.values()}
+
+    def _delivered(self, objective: Objective, snapshot: Snapshot) -> Delivery:
         domain = self.runtime.domain
         check = domain.delivery if domain else None
         passes = check is not None and check.ready(objective, snapshot) is not None
@@ -175,8 +195,10 @@ class ImpetusSystem:
         return Delivery(kind, conclusion.at, passes, conclusion.unresolved)
 
     def spent(self) -> Usage:
-        [objective] = self.runtime.store.snapshot().objectives.values()
-        return objective.budget.spent
+        total = Usage()
+        for objective in self.runtime.store.snapshot().objectives.values():
+            total = total + objective.budget.spent
+        return total
 
     def _record(self, steps: list[Step]) -> None:
         for step in steps:

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.clock import ManualClock
-from impetus.core.ids import GoalId, attempt_id
+from impetus.core.ids import GoalId, ObjectiveId, attempt_id
 from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.records import Event, EventKind, Evidence, Goal, Objective, OutcomeStatus
 from impetus.core.snapshot import Snapshot
@@ -205,6 +205,12 @@ class QueueBaseline:
             )
             return Delivery("delivered", now, passes)
         return Delivery("delivered", codec.decode_time(at[0]), passes)
+
+    def deliveries(self) -> dict[ObjectiveId, Delivery]:
+        return {self._objective.id: self.delivery()}
+
+    def owners(self) -> dict[GoalId, ObjectiveId]:
+        return dict.fromkeys(self._goals(), self._objective.id)
 
     def spent(self) -> Usage:
         row = self.db.execute("SELECT value FROM state WHERE key = 'spent'").fetchone()

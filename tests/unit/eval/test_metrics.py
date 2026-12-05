@@ -1,8 +1,9 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from impetus.core.budget import Usage
-from impetus.core.ids import AttemptId, GoalId
+from impetus.core.ids import AttemptId, GoalId, ObjectiveId
 from impetus.eval.cluster import Execution
 from impetus.eval.metrics import measure
 from impetus.eval.scenario import START, Scenario
@@ -106,3 +107,41 @@ def test_restarts_measure_duplicates_and_time_to_resume() -> None:
 
     idle = measure(run(Delivery("delivered", checks_pass=True), restarts=(restart,)))
     assert idle.time_to_resume == (None,)
+
+
+def test_several_objectives_are_each_judged_on_their_own_budget() -> None:
+    first, second = ObjectiveId("first"), ObjectiveId("second")
+    done = Delivery("delivered", START + timedelta(hours=2), checks_pass=True)
+    later = Delivery("delivered", START + timedelta(hours=3), checks_pass=True)
+    jobs = (
+        Execution(AttemptId("a/1"), GoalId("ga"), "run A", START, Usage(gpu_hours=3)),
+        Execution(AttemptId("b/1"), GoalId("gb"), "run B", START, Usage(gpu_hours=4)),
+        Execution(AttemptId("b/2"), GoalId("gb"), "run B", START, Usage(gpu_hours=4)),
+    )
+    both = replace(
+        run(done, *jobs),
+        deliveries={first: done, second: later},
+        limits={first: {"gpu_hours": 5}, second: {"gpu_hours": 5}},
+        owners={GoalId("ga"): first, GoalId("gb"): second},
+    )
+    m = measure(both)
+    # each budget is its own: the first objective spent 3 of 5, the second 8 of 5
+    assert m.objectives == {
+        "first": ("delivered", True),
+        "second": ("delivered, over budget", False),
+    }
+    assert m.delivery == "first: delivered; second: delivered, over budget"
+    assert not m.valid
+    assert m.over_budget == {"second gpu_hours": 3}
+    assert m.used == {"gpu_hours": 11}
+    assert m.makespan == timedelta(hours=3)  # until the last objective was delivered
+
+    within = replace(both, executions=jobs[:2])
+    assert measure(within).valid
+
+
+def test_one_objective_keeps_the_plain_verdict() -> None:
+    done = Delivery("delivered", START + timedelta(hours=2), checks_pass=True)
+    single = replace(run(done, execution("run A", 0, "a/1")), deliveries={ObjectiveId("o"): done})
+    m = measure(single)
+    assert (m.delivery, m.objectives) == ("delivered", {})
