@@ -13,11 +13,11 @@ import pytest
 
 from impetus.arbiter.selection import Selection
 from impetus.eval.metrics import Metrics, measure
-from impetus.eval.policies import DEADLINE_SCHEDULER, FIFO
+from impetus.eval.policies import DEADLINE_SCHEDULER, FIFO, POLICIES, systems
 from impetus.eval.scenario import Scenario
 from impetus.eval.scenarios import SUITE
 from impetus.eval.simulate import simulate
-from impetus.eval.systems import ImpetusSystem, on_shared_executor
+from impetus.eval.systems import ImpetusSystem
 
 BUDGET_BOUND = {"worked example", "worked example, crash", "ticket needing a reproduction"}
 """Scenarios where the budget cannot cover every remaining path."""
@@ -27,14 +27,23 @@ def _work(m: Metrics) -> tuple[int, int, int, dict[str, float], object]:
     return (m.calls, m.unnecessary, m.duplicates_after_restart, m.used, m.makespan)
 
 
-POLICIES = {"fifo": FIFO, "deadline scheduler": DEADLINE_SCHEDULER}
+COMPETITORS = {"fifo": FIFO, "deadline scheduler": DEADLINE_SCHEDULER}
 
 
-@pytest.mark.parametrize("name", POLICIES)
+def test_the_experiment_compares_impetus_with_both_competitors() -> None:
+    assert list(POLICIES) == ["impetus", "fifo", "deadline scheduler"]
+    impetus, default = POLICIES["impetus"], Selection()
+    for part in ("ranker", "switching", "stopping"):
+        assert type(getattr(impetus, part)) is type(getattr(default, part))
+    assert [p for name, p in POLICIES.items() if name != "impetus"] == list(COMPETITORS.values())
+    made = {name: factory for name, factory in systems().items()}
+    assert list(made) == list(POLICIES)
+
+
+@pytest.mark.parametrize("name", COMPETITORS)
 @pytest.mark.parametrize("scenario", SUITE, ids=lambda s: s.name)
 def test_policies_on_the_shared_executor(scenario: Scenario, name: str) -> None:
-    policy: Selection = POLICIES[name]
-    other = measure(simulate(scenario, on_shared_executor(name, policy)))
+    other = measure(simulate(scenario, systems()[name]))
     impetus = measure(simulate(scenario, ImpetusSystem))
     assert other.system == name
     assert _work(other) == _work(impetus)

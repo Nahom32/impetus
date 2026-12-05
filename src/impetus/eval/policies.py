@@ -1,7 +1,9 @@
 """Goal-selection policies that compete with impetus on the shared executor.
 
 Each policy is a ``Selection`` (a ranker, a switching rule, and a stopping
-rule) and runs through ``eval.systems.on_shared_executor``, so every policy has
+rule), listed in ``POLICIES`` with impetus's own rules, and runs through
+``eval.systems.on_shared_executor`` (``systems()`` makes all three), so every
+policy has
 the same admission, budget reservations, concurrency, and exactly-once
 dispatch. They differ only in which goal they select, when they switch, and
 when they stop.
@@ -17,16 +19,21 @@ when they stop.
   of switching, of deferring work, or of a partial delivery.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 from impetus.arbiter.candidates import Candidate, Waiting
 from impetus.arbiter.ranking import Assessed
 from impetus.arbiter.selection import Selection, Stop
 from impetus.arbiter.switching import Switch
+from impetus.core.clock import ManualClock
 from impetus.core.protocols import DeliveryCheck
 from impetus.core.records import DecisionAction, Event
 from impetus.core.snapshot import Snapshot
+from impetus.eval.cluster import Environment
+from impetus.eval.systems import ImpetusSystem, on_shared_executor
+from impetus.runtime.config import Config
 
 LATEST = datetime.max.replace(tzinfo=UTC)
 """Work with no evidence sorts after everything that has some."""
@@ -143,3 +150,19 @@ class PreemptOnUrgency:
 DEADLINE_SCHEDULER = Selection(
     ranker=DeadlineOrder(), switching=PreemptOnUrgency(), stopping=WhenDrained()
 )
+
+
+POLICIES: Mapping[str, Selection] = {
+    "impetus": Selection(),
+    "fifo": FIFO,
+    "deadline scheduler": DEADLINE_SCHEDULER,
+}
+"""The goal-selection policies the experiment compares, by the name each is
+reported under. ``Selection()`` is impetus's full arbitration: admission,
+urgency, deliverables unlocked, switching hysteresis, checkpoint and resume,
+and honest partial delivery."""
+
+
+def systems() -> dict[str, Callable[[Config, ManualClock, Environment, Path], ImpetusSystem]]:
+    """A system factory for every policy, each on the shared executor."""
+    return {name: on_shared_executor(name, policy) for name, policy in POLICIES.items()}
