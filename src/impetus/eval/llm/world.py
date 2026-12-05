@@ -93,6 +93,14 @@ def fields_for(outcome: str) -> str:
         return '"fix": the fix, if the cause was found; otherwise "reproduce": true'
     if outcome == "reproduce the problem in a sandbox":
         return '"fix": the fix the reproduction found'
+    if outcome == "request a review of the feature":
+        return '"approved": true if the reviewer approved the change, otherwise false'
+    if outcome == "triage the alert":
+        return '"cause": what is causing the alert'
+    if outcome == "verify the service is healthy":
+        return '"healthy": true if the service is healthy now, otherwise false'
+    if outcome == "analyse the root cause":
+        return '"root_cause": the root cause of the outage'
     return "no fields are needed: use {}"
 
 
