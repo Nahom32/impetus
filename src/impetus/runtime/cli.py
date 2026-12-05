@@ -130,7 +130,7 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument(
         "--variants",
         action="store_true",
-        help="with --goal-selection: run impetus beside its declared variants instead"
+        help="with --goal-selection or --fresh-workflow: run the declared variants instead"
         " (no model calls)",
     )
     evaluate.add_argument(
@@ -422,7 +422,14 @@ def _eval(args: argparse.Namespace) -> int:
     if args.fresh_workflow:
         from impetus.eval import fresh  # only when evaluating
 
-        text = fresh.render(fresh.evaluate())
+        if args.variants:
+            text = fresh.render(
+                fresh.evaluate(policies=fresh.LOOKAHEAD_POLICIES),
+                title="# Strict switching on a fresh workflow: the lookahead variant",
+                command="impetus eval --fresh-workflow --variants",
+            )
+        else:
+            text = fresh.render(fresh.evaluate())
         if args.output is None:
             print(text)
         else:
