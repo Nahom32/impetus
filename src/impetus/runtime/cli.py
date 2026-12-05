@@ -27,6 +27,7 @@ import threading
 from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import impetus
 from impetus.core.ids import GoalId
@@ -308,6 +309,18 @@ def _load_env(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
+def _live_caps(entries: list[str]) -> dict[str, Any]:
+    """``PROVIDER/MODEL=TOKENS`` entries as per-model limits on live tokens."""
+    from impetus.eval.llm.cassette import LiveLimit
+    from impetus.eval.llm.report import ModelName
+
+    caps: dict[str, Any] = {}
+    for entry in entries:
+        name, _, tokens = entry.rpartition("=")
+        caps[str(ModelName.parse(name))] = LiveLimit(tokens=float(tokens))
+    return caps
+
+
 def _goal_selection_llm(args: argparse.Namespace) -> int:
     """The goal-selection experiment's live levels. Records only what is missing,
     within the token caps, and never drops other recorded replies."""
@@ -319,7 +332,6 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
     from impetus.eval.llm.cassette import (
         CassetteMissError,
         LiveBudgetExceededError,
-        LiveLimit,
         Mode,
     )
     from impetus.eval.llm.report import ModelName, Models
@@ -330,10 +342,7 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
         models = [ModelName.parse(m) for m in (args.model or ["asicloud/minimax/minimax-m3"])]
         judge = ModelName.parse(args.judge) if args.judge else models[0]
         levels = [int(level) for level in args.levels.split(",") if int(level) in (2, 3)]
-        caps = {}
-        for entry in args.max_live_tokens:
-            name, _, tokens = entry.rpartition("=")
-            caps[str(ModelName.parse(name))] = LiveLimit(tokens=float(tokens))
+        caps = _live_caps(args.max_live_tokens)
     except ValueError as exc:
         print(f"impetus: {exc}", file=sys.stderr)
         return 2
@@ -386,10 +395,11 @@ def _eval_llm(args: argparse.Namespace) -> int:
         judge = ModelName.parse(args.judge) if args.judge else models[0]
         embedder = None if args.embedder == "none" else ModelName.parse(args.embedder)
         levels = [int(level) for level in args.levels.split(",")]
+        caps = _live_caps(args.max_live_tokens)
     except ValueError as exc:
         print(f"impetus: {exc}", file=sys.stderr)
         return 2
-    store = Models(args.cassettes, Mode.RECORD if args.record else Mode.REPLAY)
+    store = Models(args.cassettes, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
     try:
         results = evaluate(
             models, judge=judge, embedder=embedder, store=store, samples=args.repeat, levels=levels
