@@ -1,16 +1,24 @@
-"""The two systems under evaluation share this interface.
+"""The systems under evaluation share this interface.
 
 A system takes inputs, is ticked to collect results and start work, can crash
 and restart, and in the end reports what it delivered. ``applied`` lists each
 attempt result the system took in, and when, for measuring time to resume.
+
+``ImpetusSystem`` is the agent as configured. Given a ``selection``, it runs
+another goal-selection policy on exactly the same execution: the same
+admission (permissions, budget after reservations), concurrency (a goal waiting
+on its own job frees the foreground), and exactly-once dispatch with
+reconciliation after a crash. ``on_shared_executor`` makes such a system, so
+policies can be compared on goal selection alone.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
+from impetus.arbiter.selection import Selection
 from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
 from impetus.core.ids import AttemptId, DecisionId, GoalId
@@ -78,9 +86,11 @@ class System(Protocol):
 
 
 class ImpetusSystem:
-    """The agent as configured, on a SQLite file that survives crashes."""
+    """The agent as configured, on a SQLite file that survives crashes.
 
-    name = "impetus"
+    ``selection`` replaces impetus's goal-selection rules, and ``name`` the name
+    it is reported under; everything else is the same.
+    """
 
     def __init__(
         self,
@@ -91,7 +101,11 @@ class ImpetusSystem:
         *,
         model: ModelClient | None = None,
         embedder: Embedder | None = None,
+        selection: Selection | None = None,
+        name: str = "impetus",
     ) -> None:
+        self.name = name
+        self._selection = selection
         self._config = config
         self._clock = clock
         self._cluster = cluster
@@ -120,6 +134,7 @@ class ImpetusSystem:
             embedder=self._embedder,
             new_goal_id=lambda: GoalId(goals.next()),
             new_decision_id=lambda: DecisionId(decisions.next()),
+            selection=self._selection,
         )
         _, steps = self.runtime.agent.start()
         self._record(steps)
@@ -179,6 +194,18 @@ class ImpetusSystem:
                 self.activity.exclusions.update(
                     a.reason.split("; ")[0] for a in decision.alternatives if not a.eligible
                 )
+
+
+def on_shared_executor(
+    name: str, selection: Selection
+) -> Callable[[Config, ManualClock, Environment, Path], ImpetusSystem]:
+    """A system that selects goals with ``selection`` and executes exactly as
+    impetus does, reported as ``name``."""
+
+    def make(config: Config, clock: ManualClock, cluster: Environment, path: Path) -> ImpetusSystem:
+        return ImpetusSystem(config, clock, cluster, path, selection=selection, name=name)
+
+    return make
 
 
 class _Numbered:
