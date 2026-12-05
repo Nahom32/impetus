@@ -108,10 +108,12 @@ def test_strict_switching_needs_a_threatened_deadline(
     assert decision.switch is switch
 
 
-def test_by_default_less_slack_alone_interrupts() -> None:
-    assert POLICY.decide(
-        active(Option("cur", slack=300)), Option("new", slack=120).assessed()
-    ).switch
+def test_by_default_less_slack_alone_does_not_interrupt() -> None:
+    assert POLICY == STRICT
+    earlier = SwitchingPolicy(slack_alone_interrupts=True)
+    challenger = Option("new", slack=120).assessed()
+    assert not POLICY.decide(active(Option("cur", slack=300)), challenger).switch
+    assert earlier.decide(active(Option("cur", slack=300)), challenger).switch
 
 
 def test_strict_switching_says_why_it_keeps_the_active_goal() -> None:
