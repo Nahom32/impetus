@@ -38,6 +38,7 @@ EXPECTED: frozenset[tuple[GoalState, GoalState]] = frozenset(
         (B, R),  # the job or dependency it waited on arrived
         (A, SA),  # evidence passes the completion check
         (R, SA),  # woken by its finished job, whose result already passes (beyond the doc's table)
+        (R, B),  # an external job started alongside foreground work (beyond the doc's table)
         # any open state -> Closed
         (C, CL),
         (R, CL),
@@ -66,8 +67,8 @@ def test_table_matches_design_doc() -> None:
 
 
 def test_pair_counts() -> None:
-    assert len(LEGAL) == 13
-    assert len(ILLEGAL) == len(GoalState) ** 2 - 13
+    assert len(LEGAL) == 14
+    assert len(ILLEGAL) == len(GoalState) ** 2 - 14
 
 
 @pytest.mark.parametrize(("source", "target"), LEGAL, ids=_ids)

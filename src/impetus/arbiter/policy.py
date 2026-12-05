@@ -110,7 +110,13 @@ class RuleArbiter:
         ranked = self._ranker.rank([a for a in assessed if a.verdict.admitted])
         active = next((a for a in assessed if a.candidate.is_active), None)
 
-        choice = self._choose(trigger, snapshot, ranked, active, assessed, waiting)
+        def external(a: Assessed) -> bool:
+            work = a.candidate.goal or a.candidate.proposal
+            assert work is not None
+            capability = capabilities.get(work.required_capability)
+            return capability is None or not capability.foreground
+
+        choice = self._choose(trigger, snapshot, ranked, active, assessed, waiting, external)
         goal_id: GoalId | None = None
         if choice.selected is not None:
             goal = choice.selected.candidate.goal
@@ -138,7 +144,11 @@ class RuleArbiter:
         active: Assessed | None,
         assessed: list[Assessed],
         waiting: list[Waiting],
+        external: Callable[[Assessed], bool] = lambda a: False,
     ) -> _Choice:
+        """What to do now. While the agent does foreground work, an external job
+        (which does not need the agent) starts alongside it rather than
+        challenging it: the switching rule decides only between foreground work."""
         ready = self._stopping.ready(trigger, snapshot, self._delivery, assessed, waiting)
         if ready is not None:
             return _stopped(ready)
@@ -147,11 +157,17 @@ class RuleArbiter:
         best = ranked[0]
         if active is None:
             return _Choice(DecisionAction.DISPATCH, f"start {_describe(best)}", best)
+        working = not external(active)
+        alongside = next((a for a in ranked if a is not active and external(a)), None)
+        if working and alongside is not None and (best is alongside or best is active):
+            return _alongside(alongside, active)
         if best is active:
             return _Choice(DecisionAction.CONTINUE, f"continue {_describe(best)}", active)
         switch = self._switching.decide(active, best)
         if switch.switch:
             return _Choice(DecisionAction.DISPATCH, switch.reason, best, switch=switch)
+        if working and alongside is not None:
+            return _alongside(alongside, active, kept=switch.reason)
         return _Choice(DecisionAction.CONTINUE, switch.reason, active, switch=switch)
 
     # --------------------------------------------------------- alternatives
@@ -221,6 +237,15 @@ def _describe(chosen: Assessed) -> str:
 def _foreground(capabilities: CapabilityRegistry, goal: Goal) -> bool:
     capability = capabilities.get(goal.required_capability)
     return capability is not None and capability.foreground
+
+
+def _alongside(job: Assessed, active: Assessed, *, kept: str = "") -> _Choice:
+    """Start an external job while the agent keeps its foreground work."""
+    reason = (
+        f"start {job.candidate.outcome!r} alongside {active.candidate.outcome!r}:"
+        " it does not need the agent"
+    )
+    return _Choice(DecisionAction.DISPATCH, f"{kept}; {reason}" if kept else reason, job)
 
 
 def _stopped(stop: Stop) -> _Choice:

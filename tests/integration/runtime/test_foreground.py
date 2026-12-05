@@ -6,6 +6,8 @@ and then resumes the implementation from where it stopped, doing only the
 work that remained.
 """
 
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 
 from impetus.arbiter.policy import RuleArbiter
@@ -15,7 +17,7 @@ from impetus.core.clock import ManualClock
 from impetus.core.ids import GoalId, ObjectiveId
 from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import GoalStore
-from impetus.core.records import Goal, Objective
+from impetus.core.records import Event, Goal, Objective, Proposal
 from impetus.core.snapshot import Snapshot
 from impetus.events.sources.user import UserRequest
 from impetus.execution.simulated import JobSpec, SimulatedExecutor
@@ -138,3 +140,57 @@ def test_delivering_one_objective_resumes_the_others_paused_work_at_once(
     assert store.snapshot().goal(implement).state is GoalState.ACTIVE
     assert executor.started[-1] == f"{implement}/attempt-2"
     assert [d.action.value for d in done.decisions] == ["deliver", "dispatch"]
+
+
+class Capable(Requests):
+    """Proposes what a request says, needing the capability of the same name."""
+
+    def propose(self, event: Event, snapshot: Snapshot) -> Sequence[Proposal]:
+        made = super().propose(event, snapshot)
+        return [replace(p, required_capability=p.target_outcome) for p in made]
+
+
+def test_an_external_job_starts_alongside_foreground_work_without_pausing_it(
+    store: GoalStore, clock: ManualClock
+) -> None:
+    from impetus.core.records import WakeOnAttempt
+
+    LATENCY["review"] = timedelta(hours=1)
+    seed_objective(store)
+    seed_objective(store, id=URGENT)  # the same priority: nothing to switch for
+    executor = SimulatedExecutor(clock, work)
+    agent = Agent(
+        store,
+        clock,
+        motives=MotiveRegistry([Capable()]),
+        capabilities=registry(skill("implement", foreground=True), skill("review")),
+        arbiter=RuleArbiter(),
+        commitment=CommitmentManager(foreground=lambda capability: capability == "implement"),
+        executor=executor,
+    )
+    agent.handle(ask("implement", OBJ))
+    agent.collect()
+    implement = goal_for(store, "implement")
+
+    clock.advance(timedelta(hours=1))
+    [step] = agent.handle(ask("review", URGENT))
+    review = goal_for(store, "review")
+    [decision] = step.decisions
+    assert decision.goal_id == review
+    assert "alongside 'implement': it does not need the agent" in decision.rationale
+    started = store.snapshot()
+    # the implementation keeps the agent; the review waits on its attempt, never active
+    assert started.goal(implement).state is GoalState.ACTIVE
+    assert started.goal(review).state is GoalState.BLOCKED
+    assert WakeOnAttempt(f"{review}/attempt-1") in started.goal(review).wake_conditions  # type: ignore[arg-type]
+    assert executor.cancelled == []
+
+    agent.collect()  # the review's job starts
+    clock.advance(timedelta(hours=1))
+    agent.collect()  # the review is done; the implementation never stopped
+    done = store.snapshot()
+    assert done.goal(review).state is GoalState.SATISFIED
+    assert done.goal(implement).state is GoalState.ACTIVE
+    assert executor.started == [f"{implement}/attempt-1", f"{review}/attempt-1"]
+    del LATENCY["review"]
+

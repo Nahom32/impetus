@@ -60,7 +60,11 @@ TRANSITIONS: Final[Mapping[GoalState, frozenset[GoalState]]] = MappingProxyType(
         GoalState.CANDIDATE: frozenset({GoalState.READY, GoalState.CLOSED}),
         # Ready -> Satisfied: a goal woken because its job finished, whose
         # result already passes its completion check, needs no further work.
-        GoalState.READY: frozenset({GoalState.ACTIVE, GoalState.SATISFIED, GoalState.CLOSED}),
+        # Ready -> Blocked: an external job started alongside foreground work,
+        # which keeps the agent; the goal waits on its attempt from the start.
+        GoalState.READY: frozenset(
+            {GoalState.ACTIVE, GoalState.BLOCKED, GoalState.SATISFIED, GoalState.CLOSED}
+        ),
         GoalState.ACTIVE: frozenset(
             {GoalState.SUSPENDED, GoalState.BLOCKED, GoalState.SATISFIED, GoalState.CLOSED}
         ),

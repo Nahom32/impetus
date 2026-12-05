@@ -19,7 +19,7 @@ from datetime import datetime
 
 from impetus.commitment.reservations import release_if_idle
 from impetus.commitment.session import Session
-from impetus.core.ids import GoalId
+from impetus.core.ids import AttemptId, GoalId
 from impetus.core.lifecycle import TERMINAL_STATES, GoalState
 from impetus.core.records import (
     Checkpoint,
@@ -27,6 +27,7 @@ from impetus.core.records import (
     Objective,
     WakeAt,
     WakeCondition,
+    WakeOnAttempt,
     WakeOnGoal,
     WakeOnJob,
 )
@@ -73,6 +74,16 @@ def pause(
         GoalState.SUSPENDED, checkpoint=checkpoint, wake_conditions=(WakeOnGoal(interrupted_by),)
     )
     return release_if_idle(objective, paused)
+
+
+def start_alongside(objective: Objective, goal: Goal, attempt: AttemptId) -> Goal:
+    """Move a Ready goal, its allowance reserved, straight to Blocked on the
+    attempt about to start: an external job that runs alongside foreground
+    work, so it never takes the active slot. Its allowance stays reserved."""
+    wake: list[WakeCondition] = [WakeOnAttempt(attempt)]
+    if objective.deadline is not None:
+        wake.append(WakeAt(objective.deadline))
+    return goal.transition(GoalState.BLOCKED, wake_conditions=tuple(wake))
 
 
 def block(

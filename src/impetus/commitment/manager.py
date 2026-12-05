@@ -19,7 +19,7 @@ from impetus.commitment.stopping import (
     expire_overdue,
     latest_final,
 )
-from impetus.commitment.wake import block, resume_dependents, suspend
+from impetus.commitment.wake import block, resume_dependents, start_alongside, suspend
 from impetus.commitment.wake import pause as pause_work
 from impetus.core.ids import DedupKey, GoalId, attempt_id, new_goal_id
 from impetus.core.lifecycle import OPEN_STATES, ClosureReason, GoalState
@@ -211,6 +211,16 @@ class CommitmentManager:
         executor), and otherwise as for CONTINUE.
         """
         current = session.uow.snapshot().active_goal
+        target = session.goal(goal_id)
+        if (
+            current is not None
+            and current.id != goal_id
+            and self._is_foreground(current)
+            and _in_flight(session, current)
+            and not self._is_foreground(target)
+            and target.state in (GoalState.CANDIDATE, GoalState.READY)
+        ):
+            return self._start_alongside(session, target)
         if current is not None and current.id != goal_id:
             _set_aside(
                 session,
@@ -240,6 +250,17 @@ class CommitmentManager:
 
     def _is_foreground(self, goal: Goal) -> bool:
         return self._foreground(goal.required_capability)
+
+    def _start_alongside(self, session: Session, target: Goal) -> Goal:
+        """Start an external job while foreground work keeps the agent: the goal
+        goes from Ready straight to Blocked on its attempt, never taking the
+        active slot, so the work in hand is not interrupted."""
+        if target.state is GoalState.CANDIDATE:
+            target = session.save(target.transition(GoalState.READY))
+        objective, allowance = reserve(session.objective(target.objective_id), target)
+        attempt = attempt_id(target.id, target.attempts + 1)
+        blocked = start_alongside(objective, replace(target, allowance=allowance), attempt)
+        return session.save_both(objective, blocked)
 
     def _continue(self, session: Session, goal_id: GoalId) -> Goal | None:
         """Keep the active goal; start another attempt once the last has finished."""

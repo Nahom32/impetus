@@ -9,6 +9,7 @@ from impetus.core.records import (
     Goal,
     WakeAt,
     WakeCondition,
+    WakeOnAttempt,
     WakeOnEvent,
     WakeOnGoal,
     WakeOnJob,
@@ -31,6 +32,7 @@ def is_met(
     and as they are now.
 
     - ``WakeOnJob``: the job reported a final outcome.
+    - ``WakeOnAttempt``: the attempt reported a final outcome.
     - ``WakeAt``: the event arrived at or after the wake time.
     - ``WakeOnEvent``: an event of that kind arrived that concerns the goal —
       it names the goal, names the goal's objective, or names neither.
@@ -40,6 +42,9 @@ def is_met(
         case WakeOnJob(job_id):
             outcome = event.outcome
             return outcome is not None and outcome.is_final and outcome.job_id == job_id
+        case WakeOnAttempt(attempt):
+            outcome = event.outcome
+            return outcome is not None and outcome.is_final and outcome.attempt_id == attempt
         case WakeAt(at):
             return event.provenance.received_at >= at
         case WakeOnEvent(kind):
