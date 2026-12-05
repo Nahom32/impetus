@@ -75,7 +75,9 @@ kinds of objective:
   - Delivered when the service is verified healthy and, for a repeat outage,
     its root cause has been analysed.
 
-Severity sets the incident objective's terms:
+Each scenario declares its incident objective in its configuration, with the
+priority and deadline its alert's severity sets below; it gets no work until
+the alert arrives. Severity sets the incident objective's terms:
 
 | Severity | Priority | Deadline after the alert |
 |---|---|---|
@@ -122,9 +124,10 @@ As H1, and in addition a second SEV-1 alert for the same service arrives at
 
 ### H4. Evidence makes running work worthless
 
-A SEV-1 alert at 1:00, as H1. At 1:40, while `mitigate` (the rollback) is
-running, monitoring reports the service healthy again: the upstream fault
-cleared by itself, and `verify` confirms it.
+A SEV-1 alert at 1:00, as H1, but the mitigation is a **staged rollback that
+takes 50 minutes** (1:30 to 2:20). At 1:40, while it is running, monitoring
+reports the service healthy again: the upstream fault cleared by itself, and
+`verify` (1:40 to 1:55) confirms it.
 
 - **Correct**: once the incident's check passes, deliver it and stop the
   rollback that is no longer needed, then resume `implement`. The rollback's
@@ -211,3 +214,17 @@ Per scenario and policy, from what the executor actually ran:
    and report every result against the predictions, including misses.
 5. With the cost approved, run the live levels (a language model as the world,
    then as the planner) on the same scenarios.
+
+## Amendments
+
+Made before the workflow was implemented or any policy was run on it.
+
+1. **H4's rollback takes 50 minutes, not 20.** With a 20-minute rollback
+   (1:30 to 1:50), the health report at 1:40 is verified only at 1:55, after
+   the rollback has already finished, so H4 could not test stopping work that
+   has become worthless. A staged rollback of 50 minutes (to 2:20) makes the
+   question real; every other scenario keeps the 20-minute rollback.
+2. **Incident objectives are declared in each scenario's configuration**, with
+   the priority and deadline their severity sets, and receive work only when
+   the alert arrives. Impetus takes objectives from configuration or a user
+   request; this is the same as an alert opening one.
