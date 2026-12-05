@@ -304,6 +304,8 @@ POLICY_NAMES = {
     "fifo": "FIFO",
     "deadline scheduler": "deadline scheduler",
     "impetus (strict switching)": "strict switching",
+    "strict switching": "strict switching",
+    "strict switching with lookahead": "with lookahead",
 }
 SETTINGS = (
     ("simulation", None, None),
@@ -361,14 +363,38 @@ def goal_selection_figure(
     return _save(fig, path)
 
 
-def timeline_figure(runs: Mapping[str, Any], path: Path, marks: Mapping[str, float]) -> Path:
+OPS_OBJECTIVES = {"obj_feature": "feature F", "obj_incident": "incident"}
+EDITORIAL_OBJECTIVES = {"obj_report": "report", "obj_second": "brief"}
+
+
+def timeline_figure(
+    runs: Mapping[str, Any],
+    path: Path,
+    marks: Mapping[str, float],
+    objectives: Mapping[str, str] = OPS_OBJECTIVES,
+) -> Path:
     """What each policy worked on, hour by hour, in one held-out scenario.
 
     Each policy has two lanes: the agent's own (foreground) work, and the
-    external jobs running alongside it. ``marks`` are labelled moments (hours).
+    external jobs running alongside it. ``marks`` are labelled moments (hours);
+    ``objectives`` names the scenario's two objectives, first and second.
     """
-    external = {"request a review of the feature", "deploy the feature", "mitigate the outage"}
+    external = {
+        "request a review of the feature",
+        "deploy the feature",
+        "mitigate the outage",
+        "edit the report",
+        "edit the brief",
+    }
+    first, second = list(objectives)
+    colors = {first: OBJECTIVE_COLORS["feature"], second: OBJECTIVE_COLORS["incident"]}
     short = {
+        "draft the report": "draft",
+        "edit the report": "edit",
+        "finalise the report": "finalise",
+        "draft the brief": "draft",
+        "edit the brief": "edit",
+        "finalise the brief": "final.",
         "implement the feature": "implement",
         "write tests for the feature": "tests",
         "request a review of the feature": "review",
@@ -391,7 +417,7 @@ def timeline_figure(runs: Mapping[str, Any], path: Path, marks: Mapping[str, flo
             if end is None:
                 continue
             y = row * 2 + (0.8 if execution.outcome in external else 0.0)
-            kind = "incident" if run.owners.get(execution.goal_id) == "obj_incident" else "feature"
+            owner = second if run.owners.get(execution.goal_id) == second else first
             left = (execution.started_at - start).total_seconds() / 3600
             width = (end - execution.started_at).total_seconds() / 3600
             stopped = execution.attempt_id in run.stopped
@@ -400,7 +426,7 @@ def timeline_figure(runs: Mapping[str, Any], path: Path, marks: Mapping[str, flo
                 width,
                 left=left,
                 height=0.62,
-                color=OBJECTIVE_COLORS[kind],
+                color=colors[owner],
                 edgecolor="white",
                 linewidth=0.8,
                 hatch="////" if stopped else None,
@@ -435,8 +461,8 @@ def timeline_figure(runs: Mapping[str, Any], path: Path, marks: Mapping[str, flo
     _style(ax)
     _legend(
         fig,
-        ["feature F", "incident"],
-        [OBJECTIVE_COLORS["feature"], OBJECTIVE_COLORS["incident"]],
+        [objectives[first], objectives[second]],
+        [colors[first], colors[second]],
     )
     return _save(fig, path)
 
@@ -489,4 +515,12 @@ def write_figures(
         h2 = {p: simulate(H2, factory) for p, factory in variant.items()}
         due = {"alert (SEV-4)": 1.0, "incident due": 7.0}
         made.append(timeline_figure(h2, out_dir / "h2-strict-switching.pdf", due))
+        from impetus.eval.fresh import G4, LOOKAHEAD_POLICIES
+
+        fresh = systems(LOOKAHEAD_POLICIES)
+        g4 = {p: simulate(G4.scenario, factory) for p, factory in fresh.items()}
+        g4_marks = {"brief requested": 1.0, "threatened": 2.75, "brief due": 5.0}
+        made.append(
+            timeline_figure(g4, out_dir / "g4-lookahead.pdf", g4_marks, EDITORIAL_OBJECTIVES)
+        )
     return made
