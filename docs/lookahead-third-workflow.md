@@ -1,0 +1,154 @@
+# Does the lookahead rule hold on a third workflow?
+
+A pre-registered test. Committed **before** the workflow's domain pack is
+implemented and before any policy is run on it; any later change is made in a
+separate commit that says why.
+
+## Question
+
+Impetus's default switching rule, strict switching with lookahead
+(`Selection()`), was shaped by both earlier held-out workflows: H1 to H5
+(`docs/goal-selection-experiment.md`) and G1 to G5
+(`docs/strict-switching-confirmation.md`). This test asks whether it holds on
+a third workflow that shaped nothing: does it keep every warranted switch and
+avoid unwarranted ones?
+
+## What the code suggests, before anything is run
+
+The rule interrupts on the deadline tier only when the challenger's deadline
+is threatened, judging threat on the objective's remaining work (as the
+domain pack estimates it), and a timer runs a decision when an objective
+becomes threatened. Reading the code gives two reasons to expect misses:
+
+1. **Each objective is judged alone.** Slack is the deadline minus now minus
+   that objective's remaining work, as if the agent had nothing else to do.
+   Two requests that compete for the agent's foreground can each show slack
+   while together they cannot both be met unless work starts at once.
+2. **Running work counts as not started.** Remaining work subtracts progress
+   only for paused work, from its checkpoint. Work that is running counts in
+   full, so the active objective looks more urgent than it is, and can
+   outrank a challenger whose switch is warranted.
+
+The workflow includes a scenario for each, alongside three it should pass.
+
+## Policies
+
+All on the same executor, with the same motives, skills, budgets, and checks:
+
+| Policy | Code |
+|---|---|
+| lookahead (the default) | `Selection()` |
+| strict switching, without lookahead | `eval.policies.STRICT_SWITCHING` |
+| as run (switch on less slack, next step) | `eval.policies.AS_RUN` |
+| deadline scheduler | `eval.policies.DEADLINE_SCHEDULER` |
+| FIFO | `eval.policies.FIFO` |
+
+## The workflow: a paralegal agent
+
+A new domain pack, `casework`, written after this document. One agent works
+on legal matters. Every objective has **priority 1**. Each is one piece of
+work, named in its desired outcome:
+
+| Kind | Steps | Uninterrupted | Budget |
+|---|---|---|---|
+| **Filing** | research (foreground, 3 h, 1 credit); draft (foreground, 2 h, 1); partner review (external, 1 h, 0.25); file with the court (external, 15 min, 0.25) | 6 h 15 min | 5 credits |
+| **Motion** | draft (foreground, 45 min, 0.4); partner review (external, 45 min, 0.2); file (external, 15 min, 0.1) | 1 h 45 min | 2 credits |
+| **Letter** | write (foreground, 30 min, 0.3) | 30 min | 1 credit |
+
+Delivered when its last step is done. Resuming paused foreground work costs
+15 minutes and 0.1 credits; the threatened margin is 30 minutes. The pack
+estimates each objective's remaining work as every step not yet done, less a
+paused step's checkpointed progress, as the editorial pack does.
+
+Every scenario starts with a **filing** requested at 0:00, its research under
+way, due 10:00 unless stated.
+
+## Scenarios
+
+### C1. Two requests that each look safe
+
+At 1:00 two motions are requested: A due 3:30, B due 3:40.
+
+- **Correct**: switch at once (by 1:10 at the latest): draft A (1:00 to 1:45),
+  then B (1:45 to 2:30) while A is reviewed; A filed by 2:45, B by 3:30.
+- Each motion alone shows 45 and 55 minutes of slack at 1:00: neither is
+  threatened, though both cannot be met unless drafting starts by 1:10.
+- **Predicted for lookahead**: invalid. It keeps the research until A becomes
+  threatened (its timer, 1:15), drafts A (1:15 to 2:00), does not interrupt A
+  for B (both threatened, A with less slack), drafts B from 2:00, and files B
+  at 3:45, five minutes late.
+
+### C2. Running work that looks more urgent than it is
+
+The filing is due **7:15**. At 1:00 a letter is requested, due 1:55.
+
+- **Correct**: interrupt the research at 1:00 (by 1:25 at the latest); letter
+  by 1:30; resume the research from its checkpoint; filing done by 7:00.
+- At 1:00 the filing has 5 h 15 min of work left (an hour of research done)
+  and 6 h 15 min to its deadline; the letter's slack is 25 minutes.
+- **Predicted for lookahead**: invalid. The running research counts in full
+  (6 h 15 min), so the filing shows no slack and outranks the letter, which is
+  never started and expires.
+
+### C3. Less slack, not threatened: a switch is not warranted
+
+At 1:00 a motion is requested, due 6:00.
+
+- **Correct**: keep the research (to 3:00), then the motion (by 4:45), and the
+  filing by 10:00.
+- **Predicted for lookahead**: valid, no switch.
+
+### C4. A tight motion: a switch is warranted
+
+At 1:00 a motion is requested, due 3:00 (its slack: 15 minutes).
+
+- **Correct**: interrupt at once; motion by 2:45; resume the filing.
+- **Predicted for lookahead**: valid, switch at 1:00.
+
+### C5. Urgent later, with nothing to signal it
+
+At 1:00 a motion is requested, due 4:30: it must start by 2:45, before the
+research ends at 3:00.
+
+- **Correct**: switch by 2:45; motion by 4:30; resume the filing.
+- **Predicted for lookahead**: valid, switch at 2:15 (its threatened timer).
+
+## Predictions
+
+| | lookahead | strict | as run | scheduler | FIFO |
+|---|---|---|---|---|---|
+| C1 | **invalid** (motion B late) | invalid | valid | valid | invalid |
+| C2 | **invalid** (letter expires) | valid | valid | valid | invalid |
+| C3 | valid, no switch | valid, no switch | valid, 1 unwarranted switch | valid, 1 unwarranted switch | valid |
+| C4 | valid | invalid | valid | valid | invalid |
+| C5 | valid, switch at 2:15 | invalid | valid | valid | invalid |
+| Valid | **3 of 5** | 2 of 5 | 5 of 5 | 5 of 5 | 1 of 5 |
+
+(Strict switching in C2 is predicted valid: without lookahead the filing's
+running research is judged on its own next step, 3 h, so the filing shows
+ample slack and the threatened letter leads.)
+
+If these hold, the lookahead rule is **not confirmed** on a third workflow.
+
+## Criteria for confirming the lookahead rule
+
+1. valid in every scenario where the as-run rule is valid;
+2. fewer unwarranted switches (C3) than the as-run rule;
+3. no missed warranted switch: in C1, C2, C4, and C5 it switches no later
+   than the latest start (1:10, 1:25, 1:00, 2:45).
+
+## Measures
+
+As for G1 to G5: validity of each objective; credits; switches; unwarranted
+switches (any in C3); whether a warranted switch came by the latest start;
+resumption from checkpoints.
+
+## Procedure
+
+1. Commit this document.
+2. Build the `casework` pack and C1 to C5 exactly as specified, with tests
+   that run no policy on C1 to C5.
+3. Run the five policies in simulation and report every result against the
+   predictions and criteria, including misses.
+4. Whatever the result, the default is not changed in this test; any fix is
+   a separate, declared step.
