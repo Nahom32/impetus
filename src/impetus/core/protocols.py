@@ -115,6 +115,19 @@ class DeliveryCheck(Protocol):
 
 
 @runtime_checkable
+class RemainingWork(Protocol):
+    """How much work an objective has left, so urgency can look beyond the next step.
+
+    A domain pack knows the steps an objective goes through, including those
+    not yet proposed; the core sees only the goals proposed so far.
+    """
+
+    def minutes(self, objective: Objective, snapshot: Snapshot) -> float | None:
+        """Minutes of work the objective has left, or ``None`` if unknown."""
+        ...
+
+
+@runtime_checkable
 class Arbiter(Protocol):
     """Chooses between starting, continuing, waiting, and delivering."""
 

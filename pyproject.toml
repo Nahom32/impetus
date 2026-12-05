@@ -153,7 +153,12 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "domain packs are independent of each other"
 type = "independence"
-modules = ["impetus.domains.research", "impetus.domains.support", "impetus.domains.ops"]
+modules = [
+    "impetus.domains.research",
+    "impetus.domains.support",
+    "impetus.domains.ops",
+    "impetus.domains.editorial",
+]
 
 [[tool.importlinter.contracts]]
 name = "the plugin surface is for plugins, not for impetus itself"

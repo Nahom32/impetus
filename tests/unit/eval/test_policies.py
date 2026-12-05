@@ -170,4 +170,16 @@ def test_the_experiment_keeps_the_rule_it_ran_with() -> None:
     from impetus.eval.policies import POLICIES, STRICT_SWITCHING
 
     assert POLICIES["impetus"].switching == SwitchingPolicy(slack_alone_interrupts=True)
+    assert not POLICIES["impetus"].lookahead
     assert Selection().switching == STRICT_SWITCHING.switching
+    assert not STRICT_SWITCHING.lookahead
+
+
+def test_the_default_is_strict_switching_with_lookahead() -> None:
+    from impetus.arbiter.selection import Selection
+    from impetus.eval.policies import LOOKAHEAD
+
+    default = Selection()
+    assert (default.switching, default.lookahead) == (LOOKAHEAD.switching, True)
+    for pinned in (FIFO, DEADLINE_SCHEDULER):
+        assert not pinned.lookahead

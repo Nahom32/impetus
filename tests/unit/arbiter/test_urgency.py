@@ -80,3 +80,19 @@ def test_threats_order_for_ranking() -> None:
 )
 def test_span(minutes: int, text: str) -> None:
     assert span(timedelta(minutes=minutes)) == text
+
+
+def test_remaining_work_longer_than_the_next_step_sets_the_threat() -> None:
+    # the next step alone (60 min, due in 2 h) has an hour of slack; the
+    # objective's 105 minutes of remaining work leave 15
+    step = Usage(minutes=60)
+    alone = ESTIMATOR.estimate(due_in(120), step, NOW)
+    assert (alone.threat, alone.slack) == (Threat.NONE, timedelta(minutes=60))
+    whole = ESTIMATOR.estimate(due_in(120), step, NOW, remaining=timedelta(minutes=105))
+    assert (whole.threat, whole.slack) == (Threat.THREATENED, timedelta(minutes=15))
+
+
+def test_remaining_work_shorter_than_the_step_changes_nothing() -> None:
+    step = Usage(minutes=60)
+    shorter = ESTIMATOR.estimate(due_in(120), step, NOW, remaining=timedelta(minutes=10))
+    assert shorter == ESTIMATOR.estimate(due_in(120), step, NOW)

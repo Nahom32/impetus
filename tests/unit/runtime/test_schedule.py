@@ -39,3 +39,27 @@ def test_concluded_objectives_and_open_ended_ones_need_no_timers() -> None:
     )
     assert scheduled(snapshot(objectives=(done,)), WARN) == []
     assert scheduled(snapshot(), WARN) == []
+
+
+class Left:
+    def __init__(self, minutes: float | None) -> None:
+        self.left = minutes
+
+    def minutes(self, objective: object, snapshot: object) -> float | None:
+        return self.left
+
+
+def test_an_objective_with_remaining_work_gets_a_timer_when_it_becomes_threatened() -> None:
+    snap = snapshot(objectives=(objective(deadline=NOW + timedelta(hours=3)),))
+    timers = scheduled(snap, WARN, Left(105))
+    assert next((t.name, t.fire_at) for t in timers) == (
+        "threatened",
+        NOW + timedelta(hours=3) - WARN - timedelta(minutes=105),
+    )
+    assert next_due(snap, NOW, WARN, Left(105)) == NOW + timedelta(minutes=45)
+
+
+def test_no_threatened_timer_without_an_estimate_or_work_left() -> None:
+    snap = snapshot(objectives=(objective(deadline=DEADLINE),))
+    for remaining in (None, Left(None), Left(0)):
+        assert [t.name for t in scheduled(snap, WARN, remaining)] == ["deadline_near", "deadline"]

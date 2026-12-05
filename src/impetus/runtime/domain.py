@@ -15,7 +15,7 @@ from typing import Any
 
 from impetus.capabilities.skill import Skill
 from impetus.commitment.stopping import CompletionCheck
-from impetus.core.protocols import DeliveryCheck, Motive
+from impetus.core.protocols import DeliveryCheck, Motive, RemainingWork
 from impetus.runtime.config import ConfigError, DomainConfig
 
 ENTRY_POINT_GROUP = "impetus.domains"
@@ -31,6 +31,9 @@ class DomainPack:
     delivery: DeliveryCheck | None = None
     """How to tell the objective as a whole is done; without one, it is delivered
     once nothing is left to run and its goals are finished."""
+    remaining_work: RemainingWork | None = None
+    """How much work an objective has left, for a selection policy that looks
+    beyond the next step (``Selection(lookahead=True)``)."""
 
 
 def resolve(spec: str, *, group: str = ENTRY_POINT_GROUP, default_attribute: str = "pack") -> Any:

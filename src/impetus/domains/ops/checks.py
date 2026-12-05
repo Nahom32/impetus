@@ -10,9 +10,18 @@ Which kind an objective is follows from the work proposed for it.
 from dataclasses import dataclass
 
 from impetus.core.lifecycle import GoalState
-from impetus.core.records import Objective
+from impetus.core.records import Goal, Objective
 from impetus.core.snapshot import Snapshot
-from impetus.domains.ops.settings import DEPLOY, FEATURE_WORK, INCIDENT_WORK, ROOT_CAUSE, VERIFY
+from impetus.domains.ops.settings import (
+    DEPLOY,
+    FEATURE_WORK,
+    INCIDENT_WORK,
+    MITIGATE,
+    ROOT_CAUSE,
+    TRIAGE,
+    VERIFY,
+    Settings,
+)
 
 
 def is_repeat(snapshot: Snapshot, objective: Objective) -> bool:
@@ -37,3 +46,50 @@ class OpsDelivered:
                 return None
             return "the service is verified healthy"
         return None
+
+
+@dataclass(frozen=True, slots=True)
+class OpsLeft:
+    """Minutes of work an objective has left: a feature's steps not yet done,
+    or an incident's (with its root-cause analysis for a repeat outage), and
+    for paused work what its checkpoint says remains. ``None`` while the
+    objective has no work yet (an incident before its alert)."""
+
+    settings: Settings
+
+    def minutes(self, objective: Objective, snapshot: Snapshot) -> float | None:
+        goals = snapshot.goals_for(objective.id)
+        outcomes = {g.target_outcome for g in goals}
+        costs = {
+            "implement the feature": self.settings.implement_cost,
+            "write tests for the feature": self.settings.tests_cost,
+            "request a review of the feature": self.settings.review_cost,
+            "deploy the feature": self.settings.deploy_cost,
+            TRIAGE: self.settings.triage_cost,
+            MITIGATE: self.settings.mitigate_cost,
+            VERIFY: self.settings.verify_cost,
+            ROOT_CAUSE: self.settings.root_cause_cost,
+        }
+        if outcomes & set(FEATURE_WORK):
+            plan: tuple[str, ...] = FEATURE_WORK
+        elif outcomes & set(INCIDENT_WORK):
+            plan = (TRIAGE, MITIGATE, VERIFY)
+            if is_repeat(snapshot, objective):
+                plan = (*plan, ROOT_CAUSE)
+        else:
+            return None
+        left = 0.0
+        for outcome in plan:
+            mine = [g for g in goals if g.target_outcome == outcome]
+            if any(g.state is GoalState.SATISFIED for g in mine):
+                continue
+            done = max((_progress(g) for g in mine), default=0.0)
+            left += costs[outcome]["minutes"] * (1.0 - done)
+        return left
+
+
+def _progress(goal: Goal) -> float:
+    if goal.checkpoint is None:
+        return 0.0
+    value = goal.checkpoint.data.get("progress")
+    return float(value) if isinstance(value, int | float) else 0.0

@@ -24,7 +24,14 @@ from datetime import datetime, timedelta
 from impetus.commitment.manager import Commitment, CommitmentManager
 from impetus.commitment.session import Transition
 from impetus.core.lifecycle import TERMINAL_STATES
-from impetus.core.protocols import Arbiter, CapabilityRegistry, Clock, GoalStore, Interpreter
+from impetus.core.protocols import (
+    Arbiter,
+    CapabilityRegistry,
+    Clock,
+    GoalStore,
+    Interpreter,
+    RemainingWork,
+)
 from impetus.core.records import Decision, DecisionAction, Event, EventKind
 from impetus.core.snapshot import Snapshot
 from impetus.events.adapter import RawInput
@@ -91,8 +98,10 @@ class Agent:
         executor_channel: str = "executor",
         max_rounds: int = 3,
         deadline_warning: timedelta = timedelta(minutes=30),
+        remaining_work: RemainingWork | None = None,
     ) -> None:
         self._deadline_warning = deadline_warning
+        self._remaining_work = remaining_work
         if max_rounds < 1:
             raise ValueError("max_rounds must be at least 1")
         self._max_rounds = max_rounds
@@ -154,7 +163,9 @@ class Agent:
         while fired:
             fired = False
             now = self.clock.now()
-            for timer in schedule.due(self.store.snapshot(), now, self._deadline_warning):
+            for timer in schedule.due(
+                self.store.snapshot(), now, self._deadline_warning, self._remaining_work
+            ):
                 new = [s for s in self.handle(timer) if not s.duplicate]
                 if new:
                     steps += new
@@ -164,7 +175,9 @@ class Agent:
 
     def next_timer(self) -> datetime | None:
         """When the next timer is due, for a runner deciding how long to wait."""
-        return schedule.next_due(self.store.snapshot(), self.clock.now(), self._deadline_warning)
+        return schedule.next_due(
+            self.store.snapshot(), self.clock.now(), self._deadline_warning, self._remaining_work
+        )
 
     def send(self) -> Delivery | None:
         """Send dispatch requests that are still pending, e.g. after a refusal."""

@@ -14,7 +14,9 @@ from datetime import datetime, timedelta
 from enum import IntEnum
 
 from impetus.core.budget import Usage
+from impetus.core.protocols import RemainingWork
 from impetus.core.records import Objective
+from impetus.core.snapshot import Snapshot
 
 
 class Threat(IntEnum):
@@ -42,11 +44,22 @@ class UrgencyEstimator:
     """Slack at or below which delay threatens the deadline."""
     duration_resource: str = "minutes"
 
-    def estimate(self, objective: Objective, cost: Usage, now: datetime) -> Urgency:
+    def estimate(
+        self,
+        objective: Objective,
+        cost: Usage,
+        now: datetime,
+        *,
+        remaining: timedelta | None = None,
+    ) -> Urgency:
+        """How urgent work costing ``cost`` is. With ``remaining``, the work the
+        objective has left in all, slack is judged against whichever is longer."""
         if objective.deadline is None:
             return Urgency(Threat.NONE, None, "no deadline")
         left = objective.deadline - now
         duration = timedelta(minutes=cost[self.duration_resource])
+        if remaining is not None and remaining > duration:
+            duration = remaining
         slack = left - duration
         if not duration:
             if left <= self.margin:
@@ -80,3 +93,13 @@ def span(delta: timedelta) -> str:
     if hours:
         return f"{hours} h" + (f" {minutes} min" if minutes else "")
     return f"{minutes} min"
+
+
+def remaining_for(
+    estimate: RemainingWork | None, objective: Objective, snapshot: Snapshot
+) -> timedelta | None:
+    """The objective's remaining work, if ``estimate`` is given and knows it."""
+    if estimate is None:
+        return None
+    minutes = estimate.minutes(objective, snapshot)
+    return None if minutes is None else timedelta(minutes=minutes)

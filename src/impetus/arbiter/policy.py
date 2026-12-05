@@ -34,9 +34,9 @@ from impetus.arbiter.candidates import Waiting, gather
 from impetus.arbiter.ranking import Assessed, Ranker, RuleRanker
 from impetus.arbiter.selection import RuleStopping, Stop, Stopping, Switching
 from impetus.arbiter.switching import Switch, SwitchingPolicy
-from impetus.arbiter.urgency import Threat, UrgencyEstimator
+from impetus.arbiter.urgency import Threat, UrgencyEstimator, remaining_for
 from impetus.core.ids import DecisionId, GoalId, ObjectiveId, new_decision_id, new_goal_id
-from impetus.core.protocols import CapabilityRegistry, DeliveryCheck
+from impetus.core.protocols import CapabilityRegistry, DeliveryCheck, RemainingWork
 from impetus.core.records import (
     Alternative,
     Decision,
@@ -70,6 +70,7 @@ class RuleArbiter:
         *,
         ranker: Ranker | None = None,
         urgency: UrgencyEstimator | None = None,
+        remaining: RemainingWork | None = None,
         switching: Switching | None = None,
         stopping: Stopping | None = None,
         delivery: DeliveryCheck | None = None,
@@ -78,6 +79,7 @@ class RuleArbiter:
     ) -> None:
         self._ranker = ranker or RuleRanker()
         self._urgency = urgency or UrgencyEstimator()
+        self._remaining = remaining
         self._switching = switching or SwitchingPolicy()
         self._stopping = stopping or RuleStopping()
         self._delivery = delivery
@@ -98,7 +100,12 @@ class RuleArbiter:
         assessed = []
         for candidate in candidates:
             verdict = admit(candidate, snapshot, capabilities, now)
-            urgency = self._urgency.estimate(candidate.objective, verdict.cost, now)
+            urgency = self._urgency.estimate(
+                candidate.objective,
+                verdict.cost,
+                now,
+                remaining=remaining_for(self._remaining, candidate.objective, snapshot),
+            )
             assessed.append(Assessed(verdict, urgency))
         ranked = self._ranker.rank([a for a in assessed if a.verdict.admitted])
         active = next((a for a in assessed if a.candidate.is_active), None)
