@@ -105,7 +105,9 @@ scenarios where two objectives compete, against 4 for a preemptive deadline
 scheduler and 1 for FIFO, at the lowest cost per valid delivery, and the result
 replicated with both models simulating the world and with Gemini doing the work.
 It tied the scheduler where interrupting was clearly right, and won by stopping
-work that had become worthless and by stating what the budget could not cover. The
+work that had become worthless and by stating what the budget could not cover; a
+declared variant that switches on deadline slack only when a deadline is threatened
+removed its one unwarranted interruption and changed nothing else. The
 gains concentrate in long tasks with independent jobs, conflicting evidence,
 binding budgets, and crashes; on short linear tasks the layer is nearly free but
 confers no benefit.
@@ -911,6 +913,57 @@ both interrupting policies switched twice rather than once, because the
 feature's work resumed during the rollback and was paused again for
 verification; the duplicate page itself changed nothing for any policy.
 
+\subsection{A declared variant: switching only on a threatened deadline}
+\label{sec:variant}
+
+The H2 miss suggests a stricter rule: a challenger that leads only on the
+deadline tier may interrupt only if its own deadline is threatened, so that less
+slack alone, with no deadline in danger, is not enough. Higher priority still
+interrupts at once. Because the rule was motivated by an observed result, we
+tested it as a separate policy, declaring the rule, a prediction for each
+scenario, and what would count against it before implementing it; the results
+above stand as reported.
+
+\begin{table}[t]
+\centering\small
+\caption{The declared variant beside \impetus{}, in simulation. Credits are per valid run.}
+\label{tab:variant}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l*{2}{>{\raggedright\arraybackslash}X}@{}}
+\toprule
+ & \impetus{} & Strict switching \\
+\midrule
+H1, H3--H5 & valid & identical decisions \\
+H2 & valid, 1 unwarranted switch & valid, no switch \\
+\midrule
+Valid & 5/5 & \textbf{5/5} \\
+Credits & 2.91 & \textbf{2.89} \\
+Unwarranted switches & 1 & \textbf{0} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/h2-strict-switching.pdf}
+\caption{H2 in simulation, \impetus{} and the strict switching variant. Both keep the implementation through the SEV-4 alert and triage at 4:00. \impetus{} then pauses writing tests (hatched) to verify the incident, whose deadline has less slack though neither is threatened, and pays a re-ramp on resuming; the variant finishes the tests and verifies the incident at 5:45, well before it is due.}
+\label{fig:h2}
+\end{figure*}
+
+Every prediction held (\cref{tab:variant,fig:h2}). In H1 and H3--H5 the variant
+made the same decisions as \impetus{}, since every switch there is on the
+priority tier. In H2 it did not switch, verified the incident 1\,h\,15 before its
+deadline, and saved one re-ramp. It therefore met all four win criteria. On the
+eight scenarios of \cref{sec:results} it made exactly the same decisions as
+\impetus{}, with the same jobs, costs, and deliveries. Replayed against the
+recorded model replies, with no new calls, it reproduced its simulation at
+Level~2 with both models and at Level~3 with Gemini (15 of 15 valid, no
+unwarranted switch). With MiniMax doing the work it remained uninformative, as
+before; one of its runs needed replies that had not been recorded and, as
+declared, was not run. Since the rule was chosen after observing H2, these
+results confirm it only on the scenarios that motivated it; showing that it
+generalises requires a fresh held-out workflow.
+
 \subsection{Results with language models}
 
 We repeated the experiment at Levels~2 and~3 (\cref{sec:method}) with
@@ -969,7 +1022,12 @@ partially with the gap stated when the budget could not cover the rest. Neither
 is expressible as an ordering over tasks; both need the system to know what
 each objective requires and whether its evidence already satisfies it. On not
 interrupting, hysteresis halved the unwarranted switches but did not remove
-them; this result counts against \impetus{}, and we report it as such.
+them; this result counts against \impetus{}, and we report it as such. The
+declared variant (\cref{sec:variant}) shows that the remaining switch came from
+one identifiable rule: switching on relative slack when no deadline is in
+danger. Because the arbiter's switching rule is an explicit, inspectable policy,
+the miss could be traced to it and corrected without changing any other
+behaviour, which is harder for selection embedded in a model's context.
 
 \paragraph{Overhead is small but real (RQ4).} On linear tasks \impetus{} does the
 same work in the same time and records a handful of decisions; with MiniMax it
@@ -1036,8 +1094,9 @@ nearly doubled the success of a language-model agent doing the work (16 and 18 o
 18 against 9 of 18). With execution itself held equal, explicit goal selection
 still delivered validly in more scenarios than a preemptive deadline scheduler
 and FIFO (5 against 4 and 1), at the lowest cost, by stopping work that had
-become worthless and stating what the budget could not cover; it did not fully
-avoid unwarranted interruptions. The gains concentrate where agents are most fragile: long
+become worthless and stating what the budget could not cover. It made one
+unwarranted interruption, which a declared stricter switching rule removed
+without changing any other decision. The gains concentrate where agents are most fragile: long
 tasks with independent jobs, conflicting evidence, binding budgets, and crashes.
 
 Future work will (i)~add independent judges and further models, with more
@@ -1046,9 +1105,8 @@ calibrate the similarity layer; (iii)~ablate each mechanism against stronger
 baselines, including a concurrent queue, a queue with reservations, and an agent
 managing its own task list in context; (iv)~integrate a production claw-style
 harness on real tools, including a security analysis of a durable decision layer
-\cite{li2026defensible}; (v)~test, as a declared variant, a switching rule that
-interrupts on deadline slack only when a deadline is actually threatened, which
-would have avoided \impetus{}'s one unwarranted switch, and run the in-context
+\cite{li2026defensible}; (v)~evaluate the stricter switching rule on a fresh
+held-out workflow before adopting it as the default, and run the in-context
 agent baseline on the competing-objective workflow; (vi)~extend events to perception, with hysteresis
 on perceived predicates and a salience filter, keeping \impetus{} outside any
 control or safety loop; and (vii)~learn ranking and switching policies from
@@ -1085,6 +1143,8 @@ uv run impetus eval --goal-selection --llm \
     --model gemini/gemini-3.8-flash \
     --judge asicloud/minimax/minimax-m3 \
     --output docs/goal-selection-live.md
+uv run impetus eval --goal-selection --variants \
+    --output docs/goal-selection-variant.md
 uv run impetus eval \
     --plots docs/report/figures
 \end{verbatim}
