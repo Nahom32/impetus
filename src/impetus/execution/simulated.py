@@ -1,7 +1,9 @@
 """A simulated executor for tests, scenarios, and the evaluation harness.
 
 Jobs take simulated time on an injected clock, cost what their spec says, can
-fail, and report progress before their final result. Reports become available
+fail, and report progress before their final result. A job stopped partway
+reports how much of the goal's work was done, and the goal's next attempt
+continues from there: it takes, and costs, only what remains. Reports become available
 as the clock passes their due time; jobs with different latencies therefore
 finish out of order, and ``reorder`` and ``redeliver_rate`` shuffle and repeat
 deliveries the way an unreliable callback channel might. A seed makes every run
@@ -56,6 +58,8 @@ class _Job:
     record: JobRecord
     finishes_at: datetime
     final: Report
+    done_before: float = 0.0
+    """The share of the goal's work already done when this attempt started."""
 
 
 def _scaled(usage: Usage, fraction: float) -> Usage:
@@ -104,6 +108,8 @@ class SimulatedExecutor:
         """Attempts whose jobs were stopped before they finished."""
         self.started: list[AttemptId] = []
         """Attempts in the order their jobs started; a repeat would be a duplicate execution."""
+        self._progress: dict[GoalId, float] = {}
+        """The share of each stopped goal's work done so far, for its next attempt."""
 
     # ------------------------------------------------------------------ Executor
 
@@ -113,6 +119,12 @@ class SimulatedExecutor:
         if allowance.goal_id != goal.id:
             raise ValueError("allowance belongs to a different goal")
         spec = self._script(goal, attempt_id)
+        done_before = self._progress.pop(goal.id, 0.0)
+        if done_before:
+            remaining = 1.0 - done_before
+            spec = replace(
+                spec, latency=spec.latency * remaining, usage=_scaled(spec.usage, remaining)
+            )
         now = self._clock.now()
         job_id = JobId(f"{self.name}-{len(self.started) + 1}")
         latency = spec.latency + self._random.random() * self._jitter
@@ -162,12 +174,14 @@ class SimulatedExecutor:
             status=JobStatus.QUEUED,
             submitted_at=now,
         )
-        self._jobs[attempt_id] = _Job(record, finishes_at, final)
+        self._jobs[attempt_id] = _Job(record, finishes_at, final, done_before)
         self.started.append(attempt_id)
 
     def cancel(self, attempt_id: AttemptId, reason: str) -> bool:
         """Stop a running job now: it reports ``cancelled`` with the share of its
-        cost used so far, and nothing after that."""
+        cost used so far and how much of the goal's work is done (as evidence,
+        ``data["progress"]`` between 0 and 1), and nothing after that. The goal's
+        next attempt continues from that point."""
         job = self._jobs.get(attempt_id)
         now = self._clock.now()
         if job is None or now >= job.finishes_at:
@@ -179,11 +193,19 @@ class SimulatedExecutor:
         ]
         heapq.heapify(self._queue)
         outcome = job.final.outcome
+        progress = job.done_before + (1.0 - job.done_before) * fraction
+        self._progress[outcome.goal_id] = progress
+        stopped = Evidence(
+            source=self.name,
+            claim=f"stopped with {progress:.0%} of the work done",
+            observed_at=now,
+            data={"progress": progress},
+        )
         cancelled = Report(
             outcome=replace(
                 outcome,
                 status=OutcomeStatus.CANCELLED,
-                evidence=(),
+                evidence=(stopped,),
                 artifacts=(),
                 usage=_scaled(outcome.usage, fraction),
             ),
