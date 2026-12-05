@@ -325,3 +325,47 @@ stricter rule (interrupt on the urgency tier only when a deadline is actually
 threatened) would avoid it; it would be a post-hoc change and is left to be
 tested as a declared variant. FIFO never interrupts, so it is cheapest when
 nothing is urgent (H2) but invalid whenever the incident is (H1, H3, H4, H5).
+
+### Live runs: a language model as the world, and doing the work
+
+The same three policies on H1 to H5, on the same executor, with MiniMax M3
+(on ASI:Cloud) and Gemini 3.8 Flash, three samples each, MiniMax M3 judging
+partial deliveries. Level 2: the model decides each job's result from what is
+true in the scenario. Level 3: an LLM agent does each task with sandboxed
+tools backed by the scenario's truth; paused work keeps what was done.
+Recorded once (about 0.69M live tokens, at most about $1.20) and replayed;
+full tables in [`goal-selection-live.md`](goal-selection-live.md), regenerated
+by `impetus eval --goal-selection --llm`.
+
+| Valid runs (of 15) | FIFO | Deadline scheduler | impetus |
+|---|---|---|---|
+| Level 2, MiniMax M3 | 3 | 12 | **15** |
+| Level 2, Gemini 3.8 Flash | 3 | 12 | **15** |
+| Level 3, Gemini 3.8 Flash | 3 | 12 | **15** |
+| Level 3, MiniMax M3 | 0 | 1 | **2** |
+
+- **Level 2, both models, and Level 3 with Gemini reproduce the simulation
+  exactly**, scenario by scenario: impetus valid everywhere, at 2.91 credits
+  per valid run against the scheduler's 3.70 and FIFO's 10.85; the scheduler
+  failing H5; FIFO valid only in H2; the rollback stopped only by impetus in
+  H4; and impetus's one unwarranted switch in H2. The world models answered
+  as the facts said, and Gemini's agent used the right tool for every task,
+  so the conclusions of Run 2 hold with real models in the loop.
+- **Level 3 with MiniMax tells the policies apart only weakly, because its
+  agent cannot reliably do the tasks.** Over all its runs, 54% of its tool
+  calls under impetus and the scheduler (66% under FIFO) belonged to a
+  different task (checking health before implementing, say), about half its
+  attempted tool calls were refused for exceeding the task's allowance, and a
+  quarter of its tasks failed. Incidents then expired and features shipped
+  without passing their checks under every policy. Impetus was still the most
+  often valid (2 of 15, against 1 and 0), but with so few valid runs the
+  comparison says little: no goal-selection policy can make up for an agent
+  that fails the work it is given.
+
+Two harness defects were found while recording, and fixed before the results
+above: a paused Level 3 task's progress was counted across tools, so time an
+agent spent on the wrong tool shortened the resumed work (it hid some of
+MiniMax's failures, which is why its Level 3 results fell after the fix); and
+the experiment's recordings shared the main evaluation's cassettes, where
+re-recording that evaluation in full would have deleted them. They now live in
+`eval/cassettes/goal-selection/`.

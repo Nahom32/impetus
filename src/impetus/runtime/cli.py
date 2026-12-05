@@ -321,7 +321,10 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"impetus: {exc}", file=sys.stderr)
         return 2
-    store = Models(args.cassettes, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
+    # its own cassettes, so recording the main evaluation in full (which drops replies
+    # its report does not use) never touches these
+    folder = args.cassettes / "goal-selection"
+    store = Models(folder, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
     results: dict[str, dict[int, list[Result]]] = {}
 
     def judged(sample: int) -> ModelClient:
