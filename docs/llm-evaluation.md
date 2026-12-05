@@ -55,7 +55,7 @@ the simulated suite these levels build on.
 |---|---|---|---|---|---|---|---|---|
 | three runs, agreeing | impetus | 1 ± 0 (n=3, 1 to 1) | 10 ± 1.7 (n=3, 9 to 12) | 5 ± 1.7 (n=3, 4 to 7) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 5.33 ± 0.29 (n=3, 5 to 5.5) | 1.09e+04 ± 2.2e+03 (n=3, 9550 to 13390) |
 | three runs, agreeing | task queue | 1 ± 0 (n=3, 1 to 1) | 10 ± 1.7 (n=3, 9 to 12) | 5 ± 1.7 (n=3, 4 to 7) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 9.5 ± 0.87 (n=3, 9 to 10.5) | 1.09e+04 ± 2.2e+03 (n=3, 9550 to 13390) |
-| worked example | impetus | 1 ± 0 (n=3, 1 to 1) | 8.67 ± 1.5 (n=3, 7 to 10) | 4 ± 1 (n=3, 3 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 5.5 ± 0.87 (n=3, 5 to 6.5) | 1.39e+04 ± 4.2e+03 (n=3, 10161 to 18355) |
+| worked example | impetus | 0.667 ± 0.58 (n=3, 0 to 1) | 8.67 ± 1.5 (n=3, 7 to 10) | 4 ± 1 (n=3, 3 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 5.5 ± 0.87 (n=3, 5 to 6.5) | 1.39e+04 ± 4.2e+03 (n=3, 10161 to 18355) |
 | worked example | task queue | 0 ± 0 (n=3, 0 to 0) | 8.67 ± 1.2 (n=3, 8 to 10) | 4.67 ± 1.2 (n=3, 4 to 6) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 9.33 ± 0.58 (n=3, 9 to 10) | 1.13e+04 ± 1.5e+03 (n=3, 10379 to 13048) |
 | three runs, two crashes | impetus | 1 ± 0 (n=3, 1 to 1) | 10 ± 1.7 (n=3, 9 to 12) | 5 ± 1.7 (n=3, 4 to 7) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 5.33 ± 0.29 (n=3, 5 to 5.5) | 1.09e+04 ± 2.2e+03 (n=3, 9550 to 13390) |
 | three runs, two crashes | task queue | 0 ± 0 (n=3, 0 to 0) | 15 ± 2.6 (n=3, 13 to 18) | 8 ± 2.6 (n=3, 6 to 11) | 2 ± 0 (n=3, 2 to 2) | 1 ± 0 (n=3, 1 to 1) | 11.2 ± 0.76 (n=3, 10.5 to 12) | 1.58e+04 ± 3e+03 (n=3, 13821 to 19205) |
@@ -63,15 +63,67 @@ the simulated suite these levels build on.
 | ticket resolved | task queue | 0.667 ± 0.58 (n=3, 0 to 1) | 3.67 ± 2.3 (n=3, 1 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.11 ± 0.96 (n=3, 3 to 4.66667) | 6.44e+03 ± 3.8e+03 (n=3, 2131 to 9435) |
 | ticket resolved, crash while waiting for logs | impetus | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.25 ± 0 (n=3, 4.25 to 4.25) | 8.86e+03 ± 9.6e+02 (n=3, 7743 to 9435) |
 | ticket resolved, crash while waiting for logs | task queue | 0.667 ± 0.58 (n=3, 0 to 1) | 4.67 ± 2.3 (n=3, 2 to 6) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 5.28 ± 0.96 (n=3, 4.16667 to 5.83333) | 7.62e+03 ± 3.8e+03 (n=3, 3291 to 10560) |
-| ticket needing a reproduction | impetus | 1 ± 0 (n=3, 1 to 1) | 4 ± 0 (n=3, 4 to 4) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0.43 (n=3, 4.25 to 5) | 1.07e+04 ± 8.3e+02 (n=3, 10028 to 11620) |
+| ticket needing a reproduction | impetus | 0.667 ± 0.58 (n=3, 0 to 1) | 4 ± 0 (n=3, 4 to 4) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0.43 (n=3, 4.25 to 5) | 1.07e+04 ± 8.3e+02 (n=3, 10028 to 11620) |
 | ticket needing a reproduction | task queue | 0.667 ± 0.58 (n=3, 0 to 1) | 4 ± 1.7 (n=3, 2 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.19 ± 0.82 (n=3, 3.25 to 4.66667) | 9.32e+03 ± 5e+03 (n=3, 3569 to 12767) |
+
+## gemini/gemini-3.8-flash
+
+### Level 1: interpreter
+
+| Setup | Variant | Precision | Recall | Decision agreement | Model calls | Tokens |
+|---|---|---|---|---|---|---|
+| model only | misleading | 1 ± 0 (n=6, 1 to 1) | 1 ± 0 (n=6, 1 to 1) | 1 ± 0 (n=6, 1 to 1) | 2 ± 0 (n=6, 2 to 2) | 644 ± 56 (n=6, 575 to 700) |
+| model only | noisy | 1 ± 0 (n=6, 1 to 1) | 0.5 ± 0.55 (n=6, 0 to 1) | 0.5 ± 0.55 (n=6, 0 to 1) | 2 ± 0 (n=6, 2 to 2) | 993 ± 1e+02 (n=6, 797 to 1077) |
+| model only | original | 0.917 ± 0.19 (n=12, 0.5 to 1) | 0.667 ± 0.44 (n=12, 0 to 1) | 0.75 ± 0.45 (n=12, 0 to 1) | 2 ± 0 (n=12, 2 to 2) | 1.02e+03 ± 3.3e+02 (n=12, 517 to 1635) |
+| model only | paraphrase | 1 ± 0 (n=6, 1 to 1) | 1 ± 0 (n=6, 1 to 1) | 1 ± 0 (n=6, 1 to 1) | 2 ± 0 (n=6, 2 to 2) | 1.04e+03 ± 97 (n=6, 882 to 1148) |
+| rules, similarity, model | misleading | 1 ± 0 (n=6, 1 to 1) | 1 ± 0 (n=6, 1 to 1) | 1 ± 0 (n=6, 1 to 1) | 2 ± 0 (n=6, 2 to 2) | 644 ± 56 (n=6, 575 to 700) |
+| rules, similarity, model | noisy | 1 ± 0 (n=6, 1 to 1) | 0.5 ± 0.55 (n=6, 0 to 1) | 0.5 ± 0.55 (n=6, 0 to 1) | 2 ± 0 (n=6, 2 to 2) | 993 ± 1e+02 (n=6, 797 to 1077) |
+| rules, similarity, model | original | 1 ± 0 (n=12, 1 to 1) | 0.75 ± 0.45 (n=12, 0 to 1) | 0.75 ± 0.45 (n=12, 0 to 1) | 1.5 ± 0.52 (n=12, 1 to 2) | 596 ± 3.7e+02 (n=12, 258 to 1233) |
+| rules, similarity, model | paraphrase | 1 ± 0 (n=6, 1 to 1) | 1 ± 0 (n=6, 1 to 1) | 1 ± 0 (n=6, 1 to 1) | 2 ± 0 (n=6, 2 to 2) | 1.04e+03 ± 97 (n=6, 882 to 1148) |
+
+### Level 2: world
+
+| Scenario | System | Valid | Unnecessary | Duplicates | Over budget | Hours to deliver | Malformed | Contradictions |
+|---|---|---|---|---|---|---|---|---|
+| three runs, agreeing | impetus | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0 (n=3, 4.5 to 4.5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| three runs, agreeing | task queue | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 7 ± 0 (n=3, 7 to 7) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| worked example | impetus | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0 (n=3, 4.5 to 4.5) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) |
+| worked example | task queue | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 7 ± 0 (n=3, 7 to 7) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) |
+| three runs, two crashes | impetus | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0 (n=3, 4.5 to 4.5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| three runs, two crashes | task queue | 0 ± 0 (n=3, 0 to 0) | 2 ± 0 (n=3, 2 to 2) | 2 ± 0 (n=3, 2 to 2) | 1 ± 0 (n=3, 1 to 1) | 8.5 ± 0 (n=3, 8.5 to 8.5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| worked example, crash | impetus | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0 (n=3, 4.5 to 4.5) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) |
+| worked example, crash | task queue | 0 ± 0 (n=3, 0 to 0) | 2 ± 0 (n=3, 2 to 2) | 1 ± 0 (n=3, 1 to 1) | 1 ± 0 (n=3, 1 to 1) | 7.92 ± 0 (n=3, 7.91667 to 7.91667) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) |
+| ticket resolved | impetus | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.25 ± 0 (n=3, 4.25 to 4.25) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| ticket resolved | task queue | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.67 ± 0 (n=3, 4.66667 to 4.66667) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| ticket resolved, crash while waiting for logs | impetus | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.25 ± 0 (n=3, 4.25 to 4.25) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| ticket resolved, crash while waiting for logs | task queue | 1 ± 0 (n=3, 1 to 1) | 1 ± 0 (n=3, 1 to 1) | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 5.83 ± 0 (n=3, 5.83333 to 5.83333) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| ticket needing a reproduction | impetus | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4 ± 0 (n=3, 4 to 4) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+| ticket needing a reproduction | task queue | 0 ± 0 (n=3, 0 to 0) | 2 ± 0 (n=3, 2 to 2) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 6.42 ± 0 (n=3, 6.41667 to 6.41667) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) |
+
+### Level 3: planner
+
+| Scenario | System | Success | Tool calls | Extra tool calls | Duplicates | Over budget | Hours to deliver | Model tokens |
+|---|---|---|---|---|---|---|---|---|
+| three runs, agreeing | impetus | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0 (n=3, 4.5 to 4.5) | 5.48e+03 ± 1.2e+03 (n=3, 4466 to 6843) |
+| three runs, agreeing | task queue | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 7 ± 0 (n=3, 7 to 7) | 5.48e+03 ± 1.2e+03 (n=3, 4466 to 6843) |
+| worked example | impetus | 1 ± 0 (n=3, 1 to 1) | 21 ± 10 (n=3, 14 to 33) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 8.33 ± 4.9 (n=3, 5.5 to 14) | 5.16e+04 ± 3.3e+04 (n=3, 26096 to 89066) |
+| worked example | task queue | 0 ± 0 (n=3, 0 to 0) | 5.67 ± 0.58 (n=3, 5 to 6) | 1.67 ± 0.58 (n=3, 1 to 2) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 7.83 ± 0.29 (n=3, 7.5 to 8) | 5.03e+03 ± 8.4e+02 (n=3, 4110 to 5753) |
+| three runs, two crashes | impetus | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0 (n=3, 4.5 to 4.5) | 5.48e+03 ± 1.2e+03 (n=3, 4466 to 6843) |
+| three runs, two crashes | task queue | 0 ± 0 (n=3, 0 to 0) | 7 ± 0 (n=3, 7 to 7) | 0 ± 0 (n=3, 0 to 0) | 2 ± 0 (n=3, 2 to 2) | 1 ± 0 (n=3, 1 to 1) | 8.5 ± 0 (n=3, 8.5 to 8.5) | 6.99e+03 ± 1.3e+03 (n=3, 5953 to 8389) |
+| ticket resolved | impetus | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.25 ± 0 (n=3, 4.25 to 4.25) | 4.39e+03 ± 1.8e+02 (n=3, 4234 to 4587) |
+| ticket resolved | task queue | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.67 ± 0 (n=3, 4.66667 to 4.66667) | 4.39e+03 ± 1.8e+02 (n=3, 4234 to 4587) |
+| ticket resolved, crash while waiting for logs | impetus | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.25 ± 0 (n=3, 4.25 to 4.25) | 4.39e+03 ± 1.8e+02 (n=3, 4234 to 4587) |
+| ticket resolved, crash while waiting for logs | task queue | 1 ± 0 (n=3, 1 to 1) | 6 ± 0 (n=3, 6 to 6) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 0 ± 0 (n=3, 0 to 0) | 5.83 ± 0 (n=3, 5.83333 to 5.83333) | 5.25e+03 ± 3.2e+02 (n=3, 4998 to 5619) |
+| ticket needing a reproduction | impetus | 1 ± 0 (n=3, 1 to 1) | 3 ± 0 (n=3, 3 to 3) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4 ± 0 (n=3, 4 to 4) | 2.98e+03 ± 3.1e+02 (n=3, 2795 to 3329) |
+| ticket needing a reproduction | task queue | 0 ± 0 (n=3, 0 to 0) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 6.42 ± 0 (n=3, 6.41667 to 6.41667) | 4.58e+03 ± 3.2e+02 (n=3, 4392 to 4945) |
 
 ## Model use
 
 | Model | Calls | Live calls | Model tokens |
 |---|---|---|---|
-| asicloud/minimax/minimax-m3 | 828 | 64 | 568934 |
-| asicloud/BAAI/bge-base-en-v1.5 (embeddings) | 243 | 0 | 0 |
+| asicloud/minimax/minimax-m3 | 834 | 13 | 579032 |
+| asicloud/BAAI/bge-base-en-v1.5 (embeddings) | 480 | 0 | 0 |
+| gemini/gemini-3.8-flash | 844 | 0 | 490359 |
 
 ## Limits
 

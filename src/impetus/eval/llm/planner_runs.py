@@ -15,7 +15,7 @@ from typing import Any
 from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
 from impetus.core.protocols import ModelClient
-from impetus.eval.llm.planner import Judgement, Tool, Workshop, judge
+from impetus.eval.llm.planner import Judgement, Tool, Workshop, amounts, judge
 from impetus.eval.llm.stats import Spread, spread
 from impetus.eval.llm.world import AGREEING, MISMATCH, RESEARCH_FACTS, SUPPORT_FACTS, SYSTEMS
 from impetus.eval.metrics import Metrics, measure
@@ -212,6 +212,13 @@ def _tokens(model: ModelClient) -> float:
     return float(sum(model.estimate(p)["model_tokens"] for p in getattr(model, "calls", [])))
 
 
+def _budget(limit: Mapping[str, float], used: Mapping[str, float], tools: Sequence[Tool]) -> str:
+    """The budget, the spending against it, and each tool's cost, for the judge."""
+    names = sorted(limit)
+    costs = "; ".join(f"{t.name} costs {amounts(t.cost, names)}" for t in tools)
+    return f"{amounts(limit, names)} in all; {amounts(used, names)} spent. {costs}."
+
+
 def run_planner(
     planned: PlannerScenario, system: str, model: ModelClient, judge_model: ModelClient, sample: int
 ) -> PlannerRun:
@@ -240,6 +247,7 @@ def run_planner(
             + ("passed" if run.delivery.checks_pass else "did not pass"),
             findings=run.activity.findings or sorted({e.outcome for e in run.executions}),
             unresolved=run.delivery.unresolved,
+            budget=_budget(run.limit, metrics.used, planned.tools()),
         )
     per_attempt: dict[str, int] = {}
     for call in workshop.host.calls:

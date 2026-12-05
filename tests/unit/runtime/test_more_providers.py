@@ -138,6 +138,27 @@ def gemini(response: Any, **raw: Any) -> tuple[ModelClient, Models]:
     return client, models
 
 
+def test_gemini_clients_time_out_and_retry_unless_told_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made: list[dict[str, Any]] = []
+
+    class Client:
+        def __init__(self, **options: Any) -> None:
+            made.append(options)
+
+    monkeypatch.setattr(providers, "_sdk", lambda module, extra: SimpleNamespace(Client=Client))
+    default = {"http_options": dict(providers.GEMINI_HTTP_OPTIONS)}
+    build_model({"provider": "gemini"})
+    build_embedder({"provider": "gemini"})
+    assert made == [default, default]  # the SDK reads GEMINI_API_KEY itself
+    assert providers.GEMINI_HTTP_OPTIONS["timeout"] > 0
+
+    mine = {"timeout": 5_000}
+    build_model({"provider": "gemini", "options": {"http_options": mine}})
+    assert made[-1] == {"http_options": mine}
+
+
 def test_gemini_reply_text_thinking_and_usage() -> None:
     client, models = gemini(gemini_response(), effort="low", max_tokens=4000)
     assert (client.provider, client.model) == ("gemini", "gemini-4-hydrogen")
