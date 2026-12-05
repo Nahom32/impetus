@@ -96,7 +96,7 @@ interpreter, as world simulator, and as the tool-using planner itself. We repeat
 the language-model levels with two models, MiniMax~M3 and Gemini~3.8~Flash. In
 simulation, \impetus{} delivered validly in 8 of 8 scenarios against 4 of 8 for
 the queue. With a model simulating the world, it was valid in all 21
-scenario--samples with both models, against 12 of 21 for the queue. With a model
+scenario--samples with both models, against 9 of 21 for the queue. With a model
 doing the work, \impetus{} succeeded in 16 of 18 runs with MiniMax~M3 and 18 of
 18 with Gemini~3.8~Flash, against 9 of 18 for the queue with either model. The
 gains concentrate in long tasks with independent jobs, conflicting evidence,
@@ -637,7 +637,7 @@ ticket resolved & 3 & 3 & 0 & 0 & 0 & 0 & 4.25 & 4.67 \\
 ticket resolved, crash & 3 & 3 & 0 & 1 & 0 & 1 & 4.25 & 5.83 \\
 ticket, reproduction & \textbf{3} & 0 & 0 & 2 & 0 & 0 & 4.00 & 6.42 \\
 \midrule
-total valid & \textbf{21} & 12 & & & & & & \\
+total valid & \textbf{21} & 9 & & & & & & \\
 \bottomrule
 \end{tabular}}
 \end{table}
