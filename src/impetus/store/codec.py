@@ -42,6 +42,7 @@ from impetus.core.records import (
     Provenance,
     WakeAt,
     WakeCondition,
+    WakeOnAttempt,
     WakeOnEvent,
     WakeOnGoal,
     WakeOnJob,
@@ -295,6 +296,8 @@ def encode_wake_condition(condition: WakeCondition) -> JSON:
     match condition:
         case WakeOnJob(job_id):
             return {"type": "job", "job_id": job_id}
+        case WakeOnAttempt(attempt):
+            return {"type": "attempt", "attempt_id": attempt}
         case WakeOnGoal(goal_id):
             return {"type": "goal", "goal_id": goal_id}
         case WakeAt(at):
@@ -307,6 +310,8 @@ def decode_wake_condition(data: JSON) -> WakeCondition:
     match data["type"]:
         case "job":
             return WakeOnJob(JobId(data["job_id"]))
+        case "attempt":
+            return WakeOnAttempt(AttemptId(data["attempt_id"]))
         case "goal":
             return WakeOnGoal(GoalId(data["goal_id"]))
         case "at":

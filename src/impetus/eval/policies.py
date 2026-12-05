@@ -173,9 +173,9 @@ DEADLINE_SCHEDULER = Selection(
 
 AS_RUN = Selection(switching=SwitchingPolicy(slack_alone_interrupts=True), lookahead=False)
 """Impetus as the experiment ran it: switching on the deadline tier whenever the
-challenger has less slack, judged on the next step. Kept so Run 2 and the
-recorded live runs replay as reported; impetus's default is now strict
-switching with lookahead (``LOOKAHEAD``)."""
+challenger has less slack, judged on the next step. Impetus's default
+(``Selection()``) again, after strict switching with lookahead missed
+deadlines on a third workflow (``docs/lookahead-third-workflow.md``)."""
 
 POLICIES: Mapping[str, Selection] = {
     "impetus": AS_RUN,
@@ -198,8 +198,8 @@ judged on the next step: the first declared variant
 LOOKAHEAD = Selection(switching=SwitchingPolicy(slack_alone_interrupts=False), lookahead=True)
 """Strict switching with lookahead: urgency judged on an objective's remaining
 work, and a decision when an objective becomes threatened
-(``docs/strict-switching-confirmation.md``). Impetus's default
-(``Selection()``)."""
+(``docs/strict-switching-confirmation.md``). Not confirmed on a third
+workflow (``docs/lookahead-third-workflow.md``); an option, not the default."""
 
 VARIANTS: Mapping[str, Selection] = {"impetus (strict switching)": STRICT_SWITCHING}
 """Declared variants of impetus, tested after the main experiment and reported

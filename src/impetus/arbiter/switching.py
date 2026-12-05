@@ -5,16 +5,16 @@ running jobs may be wasted. So the best-ranked challenger replaces the active
 goal only if its advantage outweighs that cost. Advantage is measured by the
 ranking tier that separates them:
 
-- a higher objective priority always justifies a switch, and so does leading on
-  the deadline tier when the challenger's own deadline is threatened (by
-  default);
+- a higher objective priority or a more urgent deadline (less slack) always
+  justifies a switch (by default);
 - unlocking more deliverables justifies one only by at least ``unlock_margin``;
 - being cheaper never does.
 
-Having less slack than the active goal, while the challenger's deadline is not
-in danger, does not justify a switch unless ``slack_alone_interrupts`` is set;
-the goal-selection experiment's Run 2 used that earlier rule, and found it made
-one unwarranted switch (``docs/goal-selection-experiment.md``).
+With ``slack_alone_interrupts=False`` (strict switching), leading on the
+deadline tier justifies a switch only if the challenger's own deadline is
+threatened. Tested on three held-out workflows, strict switching avoided
+unwarranted switches but missed deadlines, with lookahead and without it
+(``docs/lookahead-third-workflow.md``), so it is an option, not the default.
 
 An active goal waiting on its own running jobs isn't a candidate at all (see
 ``candidates.gather``): it gets blocked on them, freeing the foreground.
@@ -38,7 +38,7 @@ class SwitchingPolicy:
     """The least important tier at which a challenger may interrupt."""
     unlock_margin: int = 2
     """Extra deliverables a challenger must unlock to interrupt on that tier alone."""
-    slack_alone_interrupts: bool = False
+    slack_alone_interrupts: bool = True
     """Whether less slack alone, with no deadline threatened, may interrupt."""
 
     def __post_init__(self) -> None:

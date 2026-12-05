@@ -495,3 +495,13 @@ ran out. A declared fix, strict switching with lookahead, met every
 warranted switch there, changed no decision in H1 to H5 or the earlier
 evaluation, and is now impetus's default. This experiment's `impetus` remains
 `AS_RUN`.
+
+**After the third workflow's core fixes** (`docs/lookahead-third-workflow.md`):
+external jobs now start alongside foreground work, reports are taken before
+timers, and no objective is concluded before a pending report's next step is
+proposed. Regenerated with them, Run 2's validity, costs, and switches are
+unchanged (under FIFO in H2 the incident now concludes at 5:45, not 6:05);
+in the live runs, only MiniMax at Level 3 changed, the deadline scheduler
+there being valid in 2 of 15 rather than 1. The figures above for MiniMax's
+agent (its share of calls to another task's tools, refused calls, failed
+tasks) describe the original recording.

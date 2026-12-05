@@ -124,6 +124,7 @@ def build(
         max_rounds=config.max_rounds,
         deadline_warning=config.deadline_warning,
         remaining_work=remaining,
+        delivery=domain.delivery if domain else None,
     )
     return Runtime(agent, store, clock, executor, domain, closers, semantics, providers.built)
 

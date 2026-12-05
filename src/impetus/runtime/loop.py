@@ -23,16 +23,18 @@ from datetime import datetime, timedelta
 
 from impetus.commitment.manager import Commitment, CommitmentManager
 from impetus.commitment.session import Transition
+from impetus.core.ids import ObjectiveId
 from impetus.core.lifecycle import TERMINAL_STATES
 from impetus.core.protocols import (
     Arbiter,
     CapabilityRegistry,
     Clock,
+    DeliveryCheck,
     GoalStore,
     Interpreter,
     RemainingWork,
 )
-from impetus.core.records import Decision, DecisionAction, Event, EventKind
+from impetus.core.records import Decision, DecisionAction, Event, EventKind, Proposal
 from impetus.core.snapshot import Snapshot
 from impetus.events.adapter import RawInput
 from impetus.events.apply import Effects, EventProcessor
@@ -99,9 +101,14 @@ class Agent:
         max_rounds: int = 3,
         deadline_warning: timedelta = timedelta(minutes=30),
         remaining_work: RemainingWork | None = None,
+        delivery: DeliveryCheck | None = None,
     ) -> None:
         self._deadline_warning = deadline_warning
         self._remaining_work = remaining_work
+        self._delivery = delivery
+        self._deferred: tuple[Proposal, ...] | None = None
+        """A delivery left for the next event of the same batch to decide, with
+        the proposals the deferring event made, which that decision adopts."""
         if max_rounds < 1:
             raise ValueError("max_rounds must be at least 1")
         self._max_rounds = max_rounds
@@ -152,13 +159,16 @@ class Agent:
         return self._follow(self._execution.collect().applied)
 
     def tick(self) -> list[Step]:
-        """Fire due timers and take executor reports round the loop.
+        """Take executor reports, then fire due timers, round the loop.
 
-        Timers that already fired are recognised and left out of the result.
-        Firing one timer can make another moot (an expired objective's goals
-        no longer need waking), so the schedule is read again after each.
+        Reports come first, so work that finished by now is known to the
+        decisions a timer prompts: a timer never interrupts work that has in
+        fact just finished. Timers that already fired are recognised and left
+        out of the result. Firing one timer can make another moot (an expired
+        objective's goals no longer need waking), so the schedule is read again
+        after each.
         """
-        steps: list[Step] = []
+        steps: list[Step] = self.collect()
         fired = True
         while fired:
             fired = False
@@ -186,13 +196,24 @@ class Agent:
     # --------------------------------------------------------------- the loop
 
     def _follow(self, applied: Sequence[Applied[Effects]]) -> list[Step]:
+        """Deliberate on each applied event in turn.
+
+        Events applied together (reports that arrived at once) are already in
+        the store, so the first decision already sees what all of them changed,
+        though their motives have not yet proposed what follows. So an
+        objective that a later event of the batch concerns is not concluded,
+        unless its own checks pass, until that event is deliberated on, at the
+        same moment: its next step may be about to be proposed.
+        """
         steps: list[Step] = []
+        fresh = [item.event for item in applied if not item.duplicate]
         for item in applied:
             if item.duplicate:
                 steps.append(Step(item.event, duplicate=True))
                 continue
             assert item.result is not None
-            step = self._deliberate(item.event, item.result)
+            later = fresh[fresh.index(item.event) + 1 :]
+            step = self._deliberate(item.event, item.result, also=later)
             if self._interpretation is not None:
                 result = self._interpretation.run(item.event)
                 if result.failures:
@@ -203,8 +224,18 @@ class Agent:
                 steps.append(step)
         return steps
 
-    def _deliberate(self, event: Event, effects: Effects) -> Step:
+    def _checks_pass(self, objective_id: ObjectiveId | None, snapshot: Snapshot) -> bool:
+        """Whether the objective's own delivery check passes (no check: never)."""
+        if objective_id is None or self._delivery is None:
+            return False
+        return self._delivery.ready(snapshot.objective(objective_id), snapshot) is not None
+
+    def _deliberate(self, event: Event, effects: Effects, also: Sequence[Event] = ()) -> Step:
         reason = self._reconsider(event, effects, self.store.snapshot())
+        carried = self._deferred or ()
+        if reason is None and self._deferred is not None:
+            reason = "a delivery deferred to this event"
+        self._deferred = None
         if reason is None:
             return Step(event)
         decisions: list[Decision] = []
@@ -214,9 +245,18 @@ class Agent:
                 transitions += self._commitment.cancel(uow, event)
             transitions += self._commitment.review(uow, self.clock.now())
             round_ = self._motives.propose(event, uow.snapshot())
-            proposals = round_.proposals
+            seen = {p.dedup_key for p in round_.proposals}
+            proposals = (*round_.proposals, *(p for p in carried if p.dedup_key not in seen))
+            awaited = {o for e in also if (o := _concerns(e, uow.snapshot())) is not None}
             for _ in range(self._max_rounds):
                 decision = decide(uow, self._arbiter, event, proposals, self._capabilities)
+                if (
+                    decision.objective_id in awaited
+                    and decision.action in (DecisionAction.DELIVER, DecisionAction.DELIVER_PARTIAL)
+                    and not self._checks_pass(decision.objective_id, uow.snapshot())
+                ):
+                    self._deferred = tuple(proposals)  # a later event may propose more
+                    break
                 applied = self._commitment.apply(uow, decision, proposals)
                 decisions.append(decision)
                 transitions += applied.transitions
@@ -232,6 +272,15 @@ class Agent:
             motive_failures=round_.failures,
             delivery=delivery,
         )
+
+
+def _concerns(event: Event, snapshot: Snapshot) -> ObjectiveId | None:
+    """The objective an event concerns: its own, or its goal's."""
+    if event.objective_id is not None:
+        return event.objective_id
+    goal_id = event.outcome.goal_id if event.outcome is not None else event.goal_id
+    goal = snapshot.goals.get(goal_id) if goal_id is not None else None
+    return goal.objective_id if goal is not None else None
 
 
 def _decide_again(applied: Commitment, snapshot: Snapshot) -> bool:

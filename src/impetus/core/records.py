@@ -370,13 +370,21 @@ class WakeAt:
 
 
 @dataclass(frozen=True, slots=True)
+class WakeOnAttempt:
+    """Wake when this attempt reports its final outcome: an external job
+    started alongside foreground work, before its job is known."""
+
+    attempt_id: AttemptId
+
+
+@dataclass(frozen=True, slots=True)
 class WakeOnEvent:
     """Wake on any event of this kind, e.g. a user instruction."""
 
     kind: EventKind
 
 
-type WakeCondition = WakeOnJob | WakeOnGoal | WakeAt | WakeOnEvent
+type WakeCondition = WakeOnJob | WakeOnAttempt | WakeOnGoal | WakeAt | WakeOnEvent
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

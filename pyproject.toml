@@ -158,6 +158,7 @@ modules = [
     "impetus.domains.support",
     "impetus.domains.ops",
     "impetus.domains.editorial",
+    "impetus.domains.casework",
 ]
 
 [[tool.importlinter.contracts]]

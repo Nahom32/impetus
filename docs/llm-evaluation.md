@@ -106,7 +106,7 @@ the simulated suite these levels build on.
 |---|---|---|---|---|---|---|---|---|
 | three runs, agreeing | impetus | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0 (n=3, 4.5 to 4.5) | 5.48e+03 ± 1.2e+03 (n=3, 4466 to 6843) |
 | three runs, agreeing | task queue | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 7 ± 0 (n=3, 7 to 7) | 5.48e+03 ± 1.2e+03 (n=3, 4466 to 6843) |
-| worked example | impetus | 1 ± 0 (n=3, 1 to 1) | 21 ± 10 (n=3, 14 to 33) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 8.33 ± 4.9 (n=3, 5.5 to 14) | 5.16e+04 ± 3.3e+04 (n=3, 26096 to 89066) |
+| worked example | impetus | 1 ± 0 (n=3, 1 to 1) | 24.7 ± 7.2 (n=3, 20 to 33) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 10.2 ± 3.3 (n=3, 8 to 14) | 6.01e+04 ± 2.6e+04 (n=3, 40752 to 89066) |
 | worked example | task queue | 0 ± 0 (n=3, 0 to 0) | 5.67 ± 0.58 (n=3, 5 to 6) | 1.67 ± 0.58 (n=3, 1 to 2) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 7.83 ± 0.29 (n=3, 7.5 to 8) | 5.03e+03 ± 8.4e+02 (n=3, 4110 to 5753) |
 | three runs, two crashes | impetus | 1 ± 0 (n=3, 1 to 1) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.5 ± 0 (n=3, 4.5 to 4.5) | 5.48e+03 ± 1.2e+03 (n=3, 4466 to 6843) |
 | three runs, two crashes | task queue | 0 ± 0 (n=3, 0 to 0) | 7 ± 0 (n=3, 7 to 7) | 0 ± 0 (n=3, 0 to 0) | 2 ± 0 (n=3, 2 to 2) | 1 ± 0 (n=3, 1 to 1) | 8.5 ± 0 (n=3, 8.5 to 8.5) | 6.99e+03 ± 1.3e+03 (n=3, 5953 to 8389) |
@@ -121,9 +121,9 @@ the simulated suite these levels build on.
 
 | Model | Calls | Live calls | Model tokens |
 |---|---|---|---|
-| asicloud/minimax/minimax-m3 | 834 | 13 | 579032 |
+| asicloud/minimax/minimax-m3 | 834 | 0 | 579273 |
 | asicloud/BAAI/bge-base-en-v1.5 (embeddings) | 480 | 0 | 0 |
-| gemini/gemini-3.8-flash | 844 | 0 | 490359 |
+| gemini/gemini-3.8-flash | 873 | 0 | 516087 |
 
 ## Limits
 
