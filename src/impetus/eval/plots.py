@@ -104,16 +104,19 @@ def _paired_bars(
     values: Mapping[str, Sequence[float]],
     colors: Mapping[str, str],
     fmt: Callable[[float], str],
+    labels: Mapping[str, Sequence[str]] | None = None,
 ) -> None:
-    """Horizontal bars, one pair per category, top to bottom, each labelled."""
+    """Horizontal bars, one group per category, top to bottom, each labelled
+    (with ``labels`` where given, otherwise its value through ``fmt``)."""
     series = list(values)
     height = 0.8 / len(series)
     for i, name in enumerate(series):
         ys = [k + (i - (len(series) - 1) / 2) * height for k in range(len(categories))]
         bars = ax.barh(ys, values[name], height=height * 0.88, color=colors[name], linewidth=0)
-        for bar, value in zip(bars, values[name], strict=True):
+        texts = labels[name] if labels is not None else [fmt(v) for v in values[name]]
+        for bar, text in zip(bars, texts, strict=True):
             ax.annotate(
-                fmt(value),
+                text,
                 (bar.get_width(), bar.get_y() + bar.get_height() / 2),
                 xytext=(2, 0),
                 textcoords="offset points",
@@ -291,6 +294,148 @@ def planner_cost_figure(runs: Runs, path: Path) -> Path:
 # ---------------------------------------------------------------- all figures
 
 
+# ------------------------------------------------- goal-selection experiment
+
+POLICY_COLORS = {"impetus": "#257de0", "fifo": "#f47230", "deadline scheduler": "#00b894"}
+"""Categorical slots 1 to 3, which hold apart as a set (all pairs)."""
+OBJECTIVE_COLORS = {"feature": "#6a4ce2", "incident": "#f2a600"}
+POLICY_NAMES = {"impetus": "impetus", "fifo": "FIFO", "deadline scheduler": "deadline scheduler"}
+SETTINGS = (
+    ("simulation", None, None),
+    ("Level 2, MiniMax M3", "asicloud/minimax/minimax-m3", "level 2"),
+    ("Level 2, Gemini 3.8 Flash", "gemini/gemini-3.8-flash", "level 2"),
+    ("Level 3, Gemini 3.8 Flash", "gemini/gemini-3.8-flash", "level 3"),
+    ("Level 3, MiniMax M3", "asicloud/minimax/minimax-m3", "level 3"),
+)
+
+
+def goal_selection_figure(
+    simulated: Sequence[Any],
+    live: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]],
+    path: Path,
+) -> Path:
+    """Valid runs per policy in every setting, and credits per valid run."""
+    policies = list(POLICY_COLORS)
+    shares: dict[str, list[float]] = {p: [] for p in policies}
+    texts: dict[str, list[str]] = {p: [] for p in policies}
+    per_valid: dict[str, list[float]] = {p: [] for p in policies}
+    per_text: dict[str, list[str]] = {p: [] for p in policies}
+    settings = []
+    for title, model, level in SETTINGS:
+        rows: list[Mapping[str, Any]]
+        if model is None or level is None:
+            rows = [{"policy": r.policy, "valid": r.valid, "credits": r.credits} for r in simulated]
+        elif model in live and level in live[model]:
+            rows = list(live[model][level])
+        else:
+            continue
+        settings.append(title)
+        for p in policies:
+            mine = [r for r in rows if r["policy"] == p]
+            valid = sum(bool(r["valid"]) for r in mine)
+            shares[p].append(100 * valid / len(mine) if mine else 0.0)
+            texts[p].append(f"{valid}/{len(mine)}")
+            credits = sum(float(r["credits"]) for r in mine)
+            per_valid[p].append(credits / valid if valid else 0.0)
+            per_text[p].append(f"{credits / valid:.2f}" if valid else "none valid")
+    fig = _pyplot_free_figure(FULL_WIDTH, 2.9)
+    valid_ax, cost_ax = fig.subplots(1, 2, sharey=True)
+    _paired_bars(valid_ax, settings, shares, POLICY_COLORS, str, labels=texts)
+    valid_ax.set_xlim(0, 125)
+    valid_ax.set_xticks([0, 25, 50, 75, 100])
+    _title(valid_ax, "Valid runs")
+    _label(valid_ax, "% of runs with both objectives valid")
+    capped = {p: [min(v, 12.0) for v in values] for p, values in per_valid.items()}
+    _paired_bars(cost_ax, settings, capped, POLICY_COLORS, str, labels=per_text)
+    cost_ax.set_xlim(0, 15)
+    _title(cost_ax, "Credits per valid run")
+    _label(cost_ax, "credits spent per valid run (bars capped at 12)")
+    for ax in (valid_ax, cost_ax):
+        _style(ax)
+    _legend(fig, [POLICY_NAMES[p] for p in policies], [POLICY_COLORS[p] for p in policies])
+    return _save(fig, path)
+
+
+def timeline_figure(runs: Mapping[str, Any], path: Path, marks: Mapping[str, float]) -> Path:
+    """What each policy worked on, hour by hour, in one held-out scenario.
+
+    Each policy has two lanes: the agent's own (foreground) work, and the
+    external jobs running alongside it. ``marks`` are labelled moments (hours).
+    """
+    external = {"request a review of the feature", "deploy the feature", "mitigate the outage"}
+    short = {
+        "implement the feature": "implement",
+        "write tests for the feature": "tests",
+        "request a review of the feature": "review",
+        "deploy the feature": "deploy",
+        "triage the alert": "triage",
+        "mitigate the outage": "rollback",
+        "verify the service is healthy": "verify",
+        "analyse the root cause": "root cause",
+    }
+    policies = list(runs)
+    fig = _pyplot_free_figure(FULL_WIDTH, 0.55 + 0.62 * len(policies))
+    ax = fig.subplots()
+    start = min(e.started_at for run in runs.values() for e in run.executions)
+    ticks, names = [], []
+    for row, policy in enumerate(policies):
+        run = runs[policy]
+        ended = {attempt: at for at, attempt in run.activity.applied}
+        for execution in run.executions:
+            end = ended.get(execution.attempt_id)
+            if end is None:
+                continue
+            y = row * 2 + (0.8 if execution.outcome in external else 0.0)
+            kind = "incident" if run.owners.get(execution.goal_id) == "obj_incident" else "feature"
+            left = (execution.started_at - start).total_seconds() / 3600
+            width = (end - execution.started_at).total_seconds() / 3600
+            stopped = execution.attempt_id in run.stopped
+            ax.barh(
+                y,
+                width,
+                left=left,
+                height=0.62,
+                color=OBJECTIVE_COLORS[kind],
+                edgecolor="white",
+                linewidth=0.8,
+                hatch="////" if stopped else None,
+            )
+            if width >= 0.42:
+                ax.annotate(
+                    short.get(execution.outcome, execution.outcome),
+                    (left + width / 2, y),
+                    ha="center",
+                    va="center",
+                    fontsize=5.5,
+                    color="white",
+                )
+        ticks += [row * 2, row * 2 + 0.8]
+        names += [f"{POLICY_NAMES[policy]}: own work", "external jobs"]
+    for i, (text, hour) in enumerate(marks.items()):
+        ax.axvline(hour, color=MUTED, linewidth=0.7, linestyle="--")
+        ax.annotate(
+            text,
+            (hour, 1.0 + 0.07 * (i % 2)),
+            xycoords=ax.get_xaxis_transform(),
+            xytext=(2, 1),
+            textcoords="offset points",
+            fontsize=6,
+            color=TEXT,
+            annotation_clip=False,
+        )
+    ax.set_yticks(ticks, names)
+    _top_down(ax)
+    ax.set_xlim(0, 10)
+    _label(ax, "hours from the start (hatched: stopped partway)")
+    _style(ax)
+    _legend(
+        fig,
+        ["feature F", "incident"],
+        [OBJECTIVE_COLORS["feature"], OBJECTIVE_COLORS["incident"]],
+    )
+    return _save(fig, path)
+
+
 def _save(fig: Any, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, metadata={"CreationDate": None, "ModDate": None})
@@ -301,20 +446,38 @@ def write_figures(
     runs_file: Path,
     out_dir: Path,
     simulated: Sequence[tuple[Scenario, Sequence[Metrics]]] | None = None,
+    live_runs: Path | None = None,
 ) -> list[Path]:
     """Draw every figure into ``out_dir`` and return their paths.
 
     ``simulated`` defaults to running the simulated suite, which is fast and
-    deterministic; ``runs_file`` is the LLM evaluation's runs file.
+    deterministic; ``runs_file`` is the LLM evaluation's runs file. With
+    ``live_runs`` (the goal-selection experiment's live runs file), the
+    experiment's figures are drawn too, its simulation run in process.
     """
     if simulated is None:
         from impetus.eval.report import evaluate
 
         simulated = evaluate()
     runs: Runs = json.loads(runs_file.read_text())
-    return [
+    made = [
         simulation_figure(simulated, out_dir / "simulation.pdf"),
         interpretation_figure(runs, out_dir / "interpretation.pdf"),
         planner_success_figure(runs, out_dir / "planner-success.pdf"),
         planner_cost_figure(runs, out_dir / "planner-cost.pdf"),
     ]
+    if live_runs is not None:
+        from impetus.eval import goal_selection
+        from impetus.eval.held_out import H4
+        from impetus.eval.policies import systems
+        from impetus.eval.simulate import simulate
+
+        live = json.loads(live_runs.read_text())
+        made.append(
+            goal_selection_figure(goal_selection.evaluate(), live, out_dir / "goal-selection.pdf")
+        )
+        order = ("fifo", "deadline scheduler", "impetus")
+        h4 = {p: simulate(H4, systems()[p]) for p in order}
+        marks = {"alert": 1.0, "verified healthy": 1 + 55 / 60, "incident due": 2.5}
+        made.append(timeline_figure(h4, out_dir / "h4-timeline.pdf", marks))
+    return made

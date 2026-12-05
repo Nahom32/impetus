@@ -98,7 +98,14 @@ simulation, \impetus{} delivered validly in 8 of 8 scenarios against 4 of 8 for
 the queue. With a model simulating the world, it was valid in all 21
 scenario--samples with both models, against 9 of 21 for the queue. With a model
 doing the work, \impetus{} succeeded in 16 of 18 runs with MiniMax~M3 and 18 of
-18 with Gemini~3.8~Flash, against 9 of 18 for the queue with either model. The
+18 with Gemini~3.8~Flash, against 9 of 18 for the queue with either model. A
+pre-registered experiment on a held-out workflow then gives every policy the same
+executor, so that only goal selection differs: \impetus{} was valid in 5 of 5
+scenarios where two objectives compete, against 4 for a preemptive deadline
+scheduler and 1 for FIFO, at the lowest cost per valid delivery, and the result
+replicated with both models simulating the world and with Gemini doing the work.
+It tied the scheduler where interrupting was clearly right, and won by stopping
+work that had become worthless and by stating what the budget could not cover. The
 gains concentrate in long tasks with independent jobs, conflicting evidence,
 binding budgets, and crashes; on short linear tasks the layer is nearly free but
 confers no benefit.
@@ -136,7 +143,7 @@ durable, nor auditable, nor reproducible.
 
 \impetus{} is a motivation layer that sits between a harness's event sources and
 its planner. It owns goals, their lifecycle, budgets, and the decision of what to
-work on; the host planner owns execution. We make three contributions:
+work on; the host planner owns execution. We make four contributions:
 
 \begin{enumerate}
   \item \textbf{An architecture} (\cref{sec:design}) that separates motives from
@@ -151,6 +158,11 @@ work on; the host planner owns execution. We make three contributions:
   \item \textbf{Empirical evidence} (\cref{sec:results,sec:discussion}) on where
   explicit arbitration pays off and where it does not, consistent across both
   models.
+  \item \textbf{A pre-registered test of goal selection alone}
+  (\cref{sec:selection}): with every policy on the same executor, on a held-out
+  workflow whose scenarios, predictions, and win criteria were committed before
+  it was built, we measure what explicit commitment and reconsideration add
+  beyond reliable execution, in simulation and with language models.
 \end{enumerate}
 
 % =================================================================== 2
@@ -374,7 +386,11 @@ how domain packs \emph{defer} work: it is reported but never runs unapproved.
 \end{algorithmic}
 \end{algorithm*}
 
-The arbiter is a pluggable policy; the rule-based policy is
+The arbiter is a pluggable policy, and so is goal selection within it: the
+ranker, the switching rule, and the stopping rule can each be replaced while
+admission, urgency, and the decision trace stay the same, which is what lets
+other selection policies run on \impetus{}'s execution
+(\cref{sec:selection}). The rule-based policy is
 \cref{alg:round}. \emph{Admission} requires that the objective is in force, the
 capability is permitted, granted, and ready, prerequisites hold, and the budget
 covers the estimated cost after keeping back what running jobs may still need;
@@ -396,7 +412,19 @@ decision it settles every goal whose latest attempt has finished, whether active
 or woken by a background job: Satisfied when the domain's completion check passes
 on observable evidence, Closed as failed after \code{max\_attempts} attempts.
 Allowances are reserved on activation, kept while jobs run, settled on final
-usage, and released when the goal is idle.
+usage, and released when the goal is idle. Delivering an objective concludes it
+and stops whatever of its work is still running; an objective with nothing left
+that it can do is delivered partially, its gaps stated, even while other
+objectives still have work.
+
+\paragraph{Foreground work.} A capability can be marked \emph{foreground}: work the
+agent does itself (writing code, triaging an alert), as opposed to an external job
+(a deploy, a reviewer) that frees the agent while it runs. A foreground goal stays
+Active while its attempt runs, so only one runs at a time. Switching away pauses
+it: its attempt is stopped through a durable cancel request, the executor reports
+the progress made, and the goal is Suspended with that progress as its checkpoint;
+it resumes when the interrupting goal is done, continuing from the checkpoint at
+the cost of a re-ramp. A paused attempt neither passes nor fails its goal.
 
 The dispatcher sends a request only after the transaction that created it
 commits, and first asks the executor whether a job already exists for the
@@ -750,6 +778,173 @@ sample. Outside the worked example, tool calls under both systems were similar,
 indicating that the difference lies in \emph{which} work is chosen and when, not
 in how each task is carried out.
 
+% =================================================================== 5b
+\section{Goal Selection on a Shared Executor}
+\label{sec:selection}
+
+Every failure of the queue in \cref{sec:results} traces to an execution
+mechanism it lacks: admission, reservations, concurrency, or crash-safe
+dispatch. This raises the question of whether \impetus{}'s \emph{goal selection}
+(deciding which objective deserves attention as evidence arrives, when to
+interrupt, and when to stop) adds anything once execution is equally reliable.
+With execution held equal, the eight scenarios above barely separate selection
+policies: two simple policies match \impetus{} in five of them. We therefore ran
+a second, pre-registered experiment on a workflow built for this question and
+not used to develop \impetus{}.
+
+\subsection{Design}
+
+\paragraph{Policies on one executor.} Three goal-selection policies run on
+\impetus{}'s own executor, with the same motives, skills, budgets, and checks;
+they replace only the ranker, the switching rule, and the stopping rule
+(\cref{tab:policies}). \emph{FIFO} works in arrival order and never interrupts.
+A \emph{preemptive deadline scheduler} ranks by priority, then nearest
+deadline \cite{liu1973scheduling}, and interrupts the moment something is
+strictly more urgent. Both deliver an objective once its own queued work is
+drained. \impetus{} uses its rule-based arbiter unchanged.
+
+\begin{table}[t]
+\centering\small
+\caption{The three goal-selection policies. All share the executor, motives, skills, budgets, and checks.}
+\label{tab:policies}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l*{3}{>{\raggedright\arraybackslash}X}@{}}
+\toprule
+Policy & Selects & Switches & Stops \\
+\midrule
+FIFO & arrival order & never & queue drained \\
+Scheduler & priority, deadline, arrival & when strictly more urgent & queue drained \\
+\impetus{} & admission, threat with slack, unlocks, cost & with hysteresis & checks pass, or partial with gaps \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Foreground work.} Interruption only costs something if the agent's
+own attention is contended, so the executor gained foreground work
+(\cref{sec:design}) before the workflow was built: the agent does one
+foreground task at a time, external jobs run alongside it, and resuming paused
+work continues from its checkpoint at a re-ramp of 15 minutes and 0.1 credits.
+
+\paragraph{Workflow.} A new domain pack models an on-call engineer agent with two
+competing objectives. A \emph{feature} (priority~1, due at 10:00, 6 credits)
+needs implementation (foreground, 4\,h), tests (foreground, 1\,h), a review
+(external, 2\,h), and a deploy (external, 30\,min). An \emph{incident}, opened by
+an alert at 1:00 (4 credits), needs triage (foreground, 30\,min), a rollback
+(external, 20\,min), and verification (foreground, 15\,min); its severity sets
+its terms (SEV-1: priority~3, due 1\,h\,30 after the alert; SEV-4: priority~1, due
+6\,h after). Five scenarios each test one decision:
+\textbf{H1}, a SEV-1 alert, where interrupting is warranted;
+\textbf{H2}, a SEV-4 alert, where it is not;
+\textbf{H3}, H1 with a duplicate page at 1:20, testing a single interruption
+and resumption;
+\textbf{H4}, H1 with a 50-minute staged rollback made worthless when the fault
+clears by itself at 1:40, testing stopping work that has lost its value; and
+\textbf{H5}, a repeat outage whose required root-cause analysis (3.5 credits)
+does not fit what remains of the incident's budget, testing honest partial
+delivery while the feature still has work.
+
+\paragraph{Pre-registration.} The workflow, the correct outcome of each scenario,
+the predictions, and four win criteria (more valid deliveries than both
+competitors; no higher cost per valid delivery; no unwarranted switch; resumption
+from checkpoints) were committed before the pack was implemented. Two amendments
+(H4's rollback length, so that H4 could test anything; incident objectives
+declared in configuration) were committed, with reasons, before any policy ran.
+A run is valid if both objectives are.
+
+\subsection{Results in simulation}
+
+The first, pre-registered run was invalid almost everywhere (FIFO 0/5,
+scheduler 0/5, \impetus{} 1/5), and none of its failures came from which goal
+a policy chose. Each traced to one of four defects in how several objectives
+were handled at all: the runtime did not decide again after a delivery; the
+baselines delivered only when all work was drained; partial delivery required
+everything to be idle; and delivering an objective did not stop its running
+work. Each was fixed with tests, and the run repeated; we report the first run
+as the record of the pre-registered code.
+
+\begin{table}[t]
+\centering\small
+\caption{Goal selection on a shared executor, in simulation, after the four fixes. Credits are per valid run.}
+\label{tab:selection}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l*{3}{>{\raggedright\arraybackslash}X}@{}}
+\toprule
+ & FIFO & Scheduler & \impetus{} \\
+\midrule
+H1 & incident expired & valid & valid \\
+H2 & valid, no switch & valid, 2 unwarranted switches & valid, 1 unwarranted switch \\
+H3 & incident expired & valid & valid \\
+H4 & incident expired & valid; rollback ran on & valid; rollback stopped \\
+H5 & incident expired & complete claimed, checks fail & valid, gap stated \\
+\midrule
+Valid & 1/5 & 4/5 & \textbf{5/5} \\
+Credits & 10.85 & 3.70 & \textbf{2.91} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/h4-timeline.pdf}
+\caption{H4 in simulation: what each policy worked on. Each policy has a lane for the agent's own (foreground) work and one for external jobs; hatched bars were stopped partway. FIFO finishes the implementation first and the incident expires. The scheduler and \impetus{} both interrupt at the alert, triage, and verify the service healthy at 1:55; \impetus{} then delivers the incident and stops the now-worthless rollback, while the scheduler lets it run on to 2:20.}
+\label{fig:h4}
+\end{figure*}
+
+\Cref{tab:selection} gives the results. \impetus{} met the first, second, and
+fourth win criteria: it was valid in all five scenarios, against four for the
+scheduler and one for FIFO, at the lowest cost per valid run, and paused work
+always resumed from its checkpoint. The difference arises where the
+pre-registration said to look. Where interrupting is clearly right (H1, H3),
+\impetus{} and the scheduler made identical decisions, switching at the alert
+itself. In H4 (\cref{fig:h4}) both handled the incident, but only \impetus{}
+stopped the rollback once the service was verified healthy; the scheduler spent
+0.25 credits on work that no longer mattered. In H5 the scheduler presented the
+incident as complete although its checks failed; \impetus{} delivered it
+partially, stating the missing analysis and its cost.
+
+\impetus{} did \emph{not} meet the third criterion. In H2 it correctly kept the
+4-hour implementation, but later paused writing tests to verify the SEV-4
+incident: its ranking compares slack between deadlines even when neither is
+threatened, and switching on that tier is allowed. The scheduler switched twice
+in H2, so hysteresis helped but did not eliminate unwarranted switches. In H3
+both interrupting policies switched twice rather than once, because the
+feature's work resumed during the rollback and was paused again for
+verification; the duplicate page itself changed nothing for any policy.
+
+\subsection{Results with language models}
+
+We repeated the experiment at Levels~2 and~3 (\cref{sec:method}) with
+MiniMax~M3 and Gemini~3.8~Flash, three samples each, MiniMax~M3 judging partial
+deliveries. At Level~2 the model decides each job's result from a description of
+what is true in the scenario; at Level~3 an agent performs each task with
+sandboxed tools backed by that truth, and paused tasks keep the work done. The
+in-context agent baseline was not run. Recording used about 0.69M live tokens.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/goal-selection.pdf}
+\caption{Goal selection on a shared executor, in simulation and with language models. Left: runs with both objectives valid (5 scenarios in simulation; 5 scenarios $\times$ 3 samples with models). Right: credits spent per valid run; bars are capped at 12 for legibility and labelled with their value.}
+\label{fig:selection}
+\end{figure*}
+
+\Cref{fig:selection} shows the results. At Level~2 with both models, and at
+Level~3 with Gemini, the outcome reproduced the simulation exactly, scenario by
+scenario and sample by sample: \impetus{} valid in 15 of 15 runs, the scheduler
+in 12, FIFO in 3, at the same costs, including \impetus{}'s one unwarranted
+switch in H2. The world models answered as the facts said, and Gemini's agent
+used the right tool for every task.
+
+At Level~3 with MiniMax all three policies failed most runs (\impetus{} 2 of 15,
+the scheduler 1, FIFO 0). Its agent called a tool belonging to a different task
+in over half its calls, exhausted its task allowance so that about half its
+attempted tool calls were refused, and failed a quarter of its tasks, under every
+policy; incidents then expired and features shipped without passing their
+checks. With so few valid runs this setting does not discriminate between
+policies: no goal-selection policy can compensate for an agent that cannot
+perform the work it is given. Recording also exposed a defect in our Level~3
+harness, which credited time an agent spent on the wrong tool as progress on a
+paused task; it was fixed before the results reported here.
+
 % =================================================================== 6
 \section{Discussion}
 \label{sec:discussion}
@@ -764,6 +959,17 @@ and plan, and why it replicates across two models from different providers. This
 supports the view in harness engineering that reliability is a property of the
 model--harness system rather than of the model alone
 \cite{zhong2026harness,guo2026survey}.
+
+\paragraph{Goal selection matters beyond reliable execution, but narrowly.}
+With execution held equal (\cref{sec:selection}), a preemptive deadline
+scheduler matched \impetus{} wherever interrupting was clearly right. What
+separated them was not choosing what to start but deciding when to
+\emph{stop}: abandoning work whose value had disappeared, and delivering
+partially with the gap stated when the budget could not cover the rest. Neither
+is expressible as an ordering over tasks; both need the system to know what
+each objective requires and whether its evidence already satisfies it. On not
+interrupting, hysteresis halved the unwarranted switches but did not remove
+them; this result counts against \impetus{}, and we report it as such.
 
 \paragraph{Overhead is small but real (RQ4).} On linear tasks \impetus{} does the
 same work in the same time and records a handful of decisions; with MiniMax it
@@ -806,8 +1012,12 @@ on, improving interpretation is likely to yield more than refining ranking.
   judge is itself a model (MiniMax~M3) that also judges its own runs.
   \item \textbf{Simulated world and tools.} Levels~2 and~3 simulate the world and
   tools from short ground-truth descriptions; durations and costs are scripted.
-  \item \textbf{Scale.} Eight scenarios in two domains, one objective each;
-  competition between objectives is covered by unit tests, not by scenarios.
+  \item \textbf{Scale.} Eight scenarios in two domains with one objective each,
+  and five held-out scenarios with two competing objectives; the latter are small
+  and, after the first run, followed fixes to defects the run exposed.
+  \item \textbf{Agent competence at Level~3.} With MiniMax~M3 doing the work, the
+  goal-selection experiment produced too few valid runs to compare policies;
+  only one model's agent was competent enough for that comparison.
   \item \textbf{Designer as evaluator.} The scenarios follow the design's own
   worked example, which may favour the mechanisms \impetus{} implements.
 \end{itemize}
@@ -823,7 +1033,11 @@ budgets, and checks held constant, explicit admission, reservation, arbitration,
 and transactional dispatch turned four invalid deliveries into valid ones in
 simulation, held that advantage with two real models simulating the world, and
 nearly doubled the success of a language-model agent doing the work (16 and 18 of
-18 against 9 of 18). The gains concentrate where agents are most fragile: long
+18 against 9 of 18). With execution itself held equal, explicit goal selection
+still delivered validly in more scenarios than a preemptive deadline scheduler
+and FIFO (5 against 4 and 1), at the lowest cost, by stopping work that had
+become worthless and stating what the budget could not cover; it did not fully
+avoid unwarranted interruptions. The gains concentrate where agents are most fragile: long
 tasks with independent jobs, conflicting evidence, binding budgets, and crashes.
 
 Future work will (i)~add independent judges and further models, with more
@@ -832,8 +1046,10 @@ calibrate the similarity layer; (iii)~ablate each mechanism against stronger
 baselines, including a concurrent queue, a queue with reservations, and an agent
 managing its own task list in context; (iv)~integrate a production claw-style
 harness on real tools, including a security analysis of a durable decision layer
-\cite{li2026defensible}; (v)~evaluate competing objectives, exercising
-interruption and resumption; (vi)~extend events to perception, with hysteresis
+\cite{li2026defensible}; (v)~test, as a declared variant, a switching rule that
+interrupts on deadline slack only when a deadline is actually threatened, which
+would have avoided \impetus{}'s one unwarranted switch, and run the in-context
+agent baseline on the competing-objective workflow; (vi)~extend events to perception, with hysteresis
 on perceived predicates and a salience filter, keeping \impetus{} outside any
 control or safety loop; and (vii)~learn ranking and switching policies from
 recorded decision traces behind the existing arbiter protocol.
@@ -861,6 +1077,14 @@ uv run impetus eval --llm --repeat 3 \
     --model gemini/gemini-3.8-flash \
     --judge asicloud/minimax/minimax-m3 \
     --output docs/llm-evaluation.md
+uv run impetus eval --goal-selection \
+    --output docs/goal-selection-results.md
+uv run impetus eval --goal-selection --llm \
+    --repeat 3 --levels 2,3 \
+    --model asicloud/minimax/minimax-m3 \
+    --model gemini/gemini-3.8-flash \
+    --judge asicloud/minimax/minimax-m3 \
+    --output docs/goal-selection-live.md
 uv run impetus eval \
     --plots docs/report/figures
 \end{verbatim}
@@ -871,7 +1095,10 @@ uv run impetus eval \
 requires the \code{openai} and \code{gemini} extras; drawing the figures requires the
 \code{plots} extra (matplotlib). Per-run data are in
 \code{docs/llm-evaluation-runs.json} and recorded replies in
-\code{eval/cassettes/}. The replayed evaluation makes 834 MiniMax and 844 Gemini
+\code{eval/cassettes/}; the goal-selection experiment's are in
+\code{docs/goal-selection-live-runs.json} and \code{eval/cassettes/goal-selection/},
+and its pre-registration, with every amendment and both simulation runs, in
+\code{docs/goal-selection-experiment.md}. The replayed evaluation makes 834 MiniMax and 844 Gemini
 model calls and 480 embedding calls.
 
 \end{document}
