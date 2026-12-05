@@ -14,6 +14,11 @@ its tools would have, and its cost is what its tools (and the model) used. The
 host keeps each task within its allowance, as an execution adapter must: a tool
 call that would exceed what is left is refused, and the agent is told why.
 
+A task stopped partway (paused foreground work) reports the share of its tool
+work done; the model tokens it used stay spent. The goal's next task keeps that
+work: its tools take, and cost, only what remains, plus a re-ramp
+(``resume_latency``, ``resume_usage``), as the simulated executor's jobs do.
+
 ``Workshop`` puts the host behind the same interface as the scripted cluster,
 recording every job and tool call, so the evaluation's systems, crashes, and
 measures apply unchanged. A judge model decides success where the domain's own
@@ -27,7 +32,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from impetus.core.budget import Usage
-from impetus.core.ids import AttemptId, JobId
+from impetus.core.ids import AttemptId, GoalId, JobId
 from impetus.core.protocols import Clock, ModelClient
 from impetus.eval.cluster import Execution
 from impetus.eval.llm.world import fields_for
@@ -73,15 +78,34 @@ class _Job:
     job: HostJob
     finishes_at: datetime | None = None
     outcome: tuple[JobStatus, str, dict[str, object], Usage] | None = None
+    model_used: Usage = field(default_factory=Usage)
+    """The tokens the agent's replies used, spent whether or not the task finishes."""
+    tools_used: Usage = field(default_factory=Usage)
+    """What the task's tools cost in all (scaled to what remained, if resumed)."""
+    done_before: float = 0.0
+    """The share of the goal's tool work already done when this task started."""
 
 
 class PlannerHost:
     """A ``Host`` whose jobs an LLM agent does with sandboxed tools."""
 
-    def __init__(self, model: ModelClient, clock: Clock, tools: Sequence[Tool]) -> None:
+    def __init__(
+        self,
+        model: ModelClient,
+        clock: Clock,
+        tools: Sequence[Tool],
+        *,
+        resume_latency: timedelta = timedelta(0),
+        resume_usage: Usage | None = None,
+    ) -> None:
         self._model = model
         self._clock = clock
         self._tools = {t.name: t for t in tools}
+        self._resume_latency = resume_latency
+        self._resume_usage = resume_usage or Usage()
+        self._progress: dict[GoalId, float] = {}
+        self.stopped_at: dict[AttemptId, datetime] = {}
+        """When each stopped task was stopped."""
         self._jobs: dict[AttemptId, _Job] = {}
         self._changed: list[HostJob] = []
         self.calls: list[ToolCall] = []
@@ -112,11 +136,22 @@ class PlannerHost:
         return None if entry is None else entry.job
 
     def cancel(self, attempt_id: AttemptId, reason: str) -> bool:
+        """Stop a task: it reports the share of the goal's tool work done, and
+        what it used (its model tokens, and its tools' cost so far)."""
         entry = self._jobs.get(attempt_id)
         if entry is None or entry.job.status.is_finished:
             return False
-        used = entry.outcome[3] if entry.outcome else Usage()
-        self._update(entry, JobStatus.CANCELLED, f"cancelled: {reason}", {}, used)
+        now = self._clock.now()
+        fraction = 0.0
+        if entry.finishes_at is not None:
+            total = entry.finishes_at - entry.job.submitted_at
+            fraction = min(1.0, (now - entry.job.submitted_at) / total) if total else 1.0
+        progress = entry.done_before + (1.0 - entry.done_before) * fraction
+        self._progress[entry.brief.goal_id] = progress
+        self.stopped_at[attempt_id] = now
+        used = entry.model_used + _scaled(entry.tools_used, fraction)
+        summary = f"stopped with {progress:.0%} of the work done ({reason})"
+        self._update(entry, JobStatus.CANCELLED, summary, {"progress": progress}, used)
         return True
 
     def updates(self) -> Sequence[HostJob]:
@@ -152,6 +187,7 @@ class PlannerHost:
         transcript = [self._task(brief)]
         spent = timedelta(0)
         used = Usage()
+        tools_used = Usage()
         left = brief.allowance
         result: tuple[JobStatus, str, dict[str, object]] | None = None
         for _ in range(MAX_TURNS):
@@ -186,13 +222,19 @@ class PlannerHost:
             output = dict(tool.run(args))
             self.calls.append(ToolCall(brief.attempt_id, tool.name, dict(args), output))
             spent += tool.time(args)
-            used = used + tool.cost
+            tools_used = tools_used + tool.cost
             left = left.saturating_sub(tool.cost)
             transcript.append(f"You: {reply.text}\nResult of {tool.name}: {json.dumps(output)}")
         if result is None:
             result = (JobStatus.FAILED, f"no finish within {MAX_TURNS} turns", {})
+        done = self._progress.pop(brief.goal_id, 0.0)
+        if done:  # continue paused work: what remains of it, plus the re-ramp
+            spent = spent * (1.0 - done) + self._resume_latency
+            tools_used = _scaled(tools_used, 1.0 - done) + self._resume_usage
+        entry.done_before = done
+        entry.model_used, entry.tools_used = used, tools_used
         entry.finishes_at = entry.job.submitted_at + spent
-        entry.outcome = (*result, used)
+        entry.outcome = (*result, used + tools_used)
         self._update(entry, JobStatus.RUNNING, "working", {}, Usage(), report=True)
 
     def _task(self, brief: Brief) -> str:
@@ -228,6 +270,10 @@ class PlannerHost:
             self._changed.append(entry.job)
 
 
+def _scaled(usage: Usage, fraction: float) -> Usage:
+    return Usage({resource: amount * fraction for resource, amount in usage})
+
+
 def _action(text: str) -> dict[str, Any] | None:
     """The first JSON object in the reply that names a tool or finishes.
 
@@ -260,10 +306,25 @@ class Workshop:
     finished), so the evaluation's measures apply unchanged.
     """
 
-    def __init__(self, clock: Clock, model: ModelClient, tools: Sequence[Tool]) -> None:
-        self.host = PlannerHost(model, clock, tools)
+    def __init__(
+        self,
+        clock: Clock,
+        model: ModelClient,
+        tools: Sequence[Tool],
+        *,
+        resume_latency: timedelta = timedelta(0),
+        resume_usage: Usage | None = None,
+    ) -> None:
+        self.host = PlannerHost(
+            model, clock, tools, resume_latency=resume_latency, resume_usage=resume_usage
+        )
         self.executor = HostExecutor(self.host, name="agent")
         self._clock = clock
+
+    @property
+    def stopped(self) -> dict[AttemptId, datetime]:
+        """When each stopped task was stopped."""
+        return dict(self.host.stopped_at)
 
     @property
     def executions(self) -> list[Execution]:
