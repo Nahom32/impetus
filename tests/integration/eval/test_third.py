@@ -94,3 +94,36 @@ def test_development_a_letter_alone_is_one_step() -> None:
     run = simulate(_alone("letter", "obj_letter"), ImpetusSystem)  # type: ignore[arg-type]
     [delivery] = run.deliveries.values()
     assert delivery.at == START + _hm(0, 30)
+
+
+# ----------------------------------------------- regressions found by Run 1
+
+
+def test_an_objective_is_not_drained_before_its_next_step_is_proposed() -> None:
+    """Run 1, defect 2: in C1 motion A's review and motion B's draft finish at
+    2:30 together. The deadline scheduler, which delivers once an objective's
+    work is drained, must not deliver motion B before its review is proposed."""
+    from impetus.core.ids import ObjectiveId
+    from impetus.eval.metrics import measure
+    from impetus.eval.policies import DEADLINE_SCHEDULER
+    from impetus.eval.systems import on_shared_executor
+
+    run = simulate(C1.scenario, on_shared_executor("scheduler", DEADLINE_SCHEDULER))
+    outcomes = [e.outcome for e in run.executions if run.owners.get(e.goal_id) == "obj_motion_b"]
+    assert outcomes == ["draft the motion", "have the motion reviewed", "file the motion"]
+    assert measure(run).objectives[ObjectiveId("obj_motion_b")] == ("delivered", True)
+
+
+def test_a_switch_never_pauses_work_that_has_just_finished() -> None:
+    """Run 1, defect 3: in C1 the filing's research ends at 3:00 as motion A's
+    deadline-near timer fires. Strict switching must not suspend the finished
+    research, so the filing's draft is still proposed and done."""
+    from impetus.eval.policies import STRICT_SWITCHING
+    from impetus.eval.systems import on_shared_executor
+
+    run = simulate(C1.scenario, on_shared_executor("strict", STRICT_SWITCHING))
+    filing = [e.outcome for e in run.executions if run.owners.get(e.goal_id) == FILING]
+    assert filing[:2] == ["research the filing", "draft the filing"]
+    assert not any(
+        e.attempt_id in run.stopped for e in run.executions if e.outcome == "research the filing"
+    )
