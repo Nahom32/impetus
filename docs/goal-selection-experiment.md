@@ -228,3 +228,47 @@ Made before the workflow was implemented or any policy was run on it.
    the priority and deadline their severity sets, and receive work only when
    the alert arrives. Impetus takes objectives from configuration or a user
    request; this is the same as an alert opening one.
+
+## Results
+
+### Run 1: as pre-registered
+
+Simulation, on the code at `0ffcab9` (scripted outcomes, no model calls). A run
+is valid if both objectives are.
+
+| | FIFO | Deadline scheduler | impetus |
+|---|---|---|---|
+| H1 | invalid: incident expired | invalid: incident expired | invalid: feature expired |
+| H2 | invalid: incident expired | invalid: incident expired | invalid: feature expired |
+| H3 | invalid: incident expired | invalid: incident expired | invalid: feature expired |
+| H4 | invalid: incident expired | invalid: incident expired | **valid**; the rollback was not stopped |
+| H5 | invalid: incident expired | invalid: incident expired | invalid: incident expired |
+| Valid | 0 of 5 | 0 of 5 | 1 of 5 |
+
+Against the predictions:
+
+- **Held**: FIFO invalid in H1, H3, H4, and H5; impetus did not interrupt in
+  H2 (the feature, with less slack, ranked first); the deadline scheduler did
+  interrupt in H2, the predicted unwarranted switch; the duplicate page in H3
+  caused no duplicate work under any policy.
+- **Missed**: every other cell. None of the misses comes from which goal a
+  policy chose. Each traces to one of four defects in how several objectives
+  were handled:
+  1. **The loop did not decide again after a delivery** (impetus's runtime).
+     Delivering one objective woke the other's paused work, but nothing
+     started it until an unrelated event: in H1 the feature's implementation
+     waited from 2:05 to 9:30 and the feature expired. This cost impetus H1 to
+     H3.
+  2. **The baselines delivered only when everything was drained** (the
+     experiment's FIFO and scheduler policies). An incident verified healthy
+     at 2:05 could not be delivered until the feature's work was done too, so
+     it expired. This cost the scheduler every scenario and FIFO H2.
+  3. **Impetus delivered partially only when nothing at all could run.** In
+     H5 the feature always had work, so the incident's missing root-cause
+     analysis was never declared and the incident expired.
+  4. **Delivering an objective did not stop its work still running.** In H4
+     impetus delivered the incident at 1:55, but the rollback ran on to 2:20.
+
+All four are fixed, each in its own commit with tests, and the experiment
+is run again below. Run 1 is kept as the record of what the pre-registered
+code did.
