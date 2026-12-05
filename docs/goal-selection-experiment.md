@@ -486,3 +486,12 @@ rule it was run with: its `impetus` policy is `eval.policies.AS_RUN`, which
 lets less slack alone interrupt, so Run 2, the live runs, and the variant
 comparison regenerate exactly as reported. The caveat above stands: the rule
 has been confirmed only on the scenarios that motivated it.
+
+**Later.** Strict switching was then tested on a fresh, pre-registered
+workflow (`docs/strict-switching-confirmation.md`) and was **not confirmed**:
+with two objectives of equal priority it missed warranted switches, because
+urgency was judged on the next step alone and nothing reconsidered when slack
+ran out. A declared fix, strict switching with lookahead, met every
+warranted switch there, changed no decision in H1 to H5 or the earlier
+evaluation, and is now impetus's default. This experiment's `impetus` remains
+`AS_RUN`.

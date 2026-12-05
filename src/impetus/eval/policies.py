@@ -124,7 +124,9 @@ class WhenDrained:
         return Stop(DecisionAction.WAIT, "nothing is queued")
 
 
-FIFO = Selection(ranker=ArrivalOrder(), switching=NeverInterrupt(), stopping=WhenDrained())
+FIFO = Selection(
+    ranker=ArrivalOrder(), switching=NeverInterrupt(), stopping=WhenDrained(), lookahead=False
+)
 
 
 def _urgency_key(assessed: Assessed) -> tuple[int, datetime]:
@@ -165,14 +167,15 @@ class PreemptOnUrgency:
 
 
 DEADLINE_SCHEDULER = Selection(
-    ranker=DeadlineOrder(), switching=PreemptOnUrgency(), stopping=WhenDrained()
+    ranker=DeadlineOrder(), switching=PreemptOnUrgency(), stopping=WhenDrained(), lookahead=False
 )
 
 
-AS_RUN = Selection(switching=SwitchingPolicy(slack_alone_interrupts=True))
+AS_RUN = Selection(switching=SwitchingPolicy(slack_alone_interrupts=True), lookahead=False)
 """Impetus as the experiment ran it: switching on the deadline tier whenever the
-challenger has less slack. Kept so Run 2 and the recorded live runs replay as
-reported; impetus's default is now strict switching (``STRICT_SWITCHING``)."""
+challenger has less slack, judged on the next step. Kept so Run 2 and the
+recorded live runs replay as reported; impetus's default is now strict
+switching with lookahead (``LOOKAHEAD``)."""
 
 POLICIES: Mapping[str, Selection] = {
     "impetus": AS_RUN,
@@ -185,14 +188,18 @@ it: admission, urgency, deliverables unlocked, switching hysteresis, checkpoint
 and resume, and honest partial delivery."""
 
 
-STRICT_SWITCHING = Selection(switching=SwitchingPolicy(slack_alone_interrupts=False))
-"""Impetus, interrupting on the deadline tier only for a threatened deadline:
-declared and tested as a variant, and now impetus's default (``Selection()``)."""
+STRICT_SWITCHING = Selection(
+    switching=SwitchingPolicy(slack_alone_interrupts=False), lookahead=False
+)
+"""Impetus, interrupting on the deadline tier only for a threatened deadline,
+judged on the next step: the first declared variant
+(``docs/goal-selection-experiment.md``), not confirmed on the fresh workflow."""
 
-LOOKAHEAD = Selection(lookahead=True)
+LOOKAHEAD = Selection(switching=SwitchingPolicy(slack_alone_interrupts=False), lookahead=True)
 """Strict switching with lookahead: urgency judged on an objective's remaining
 work, and a decision when an objective becomes threatened
-(``docs/strict-switching-confirmation.md``)."""
+(``docs/strict-switching-confirmation.md``). Impetus's default
+(``Selection()``)."""
 
 VARIANTS: Mapping[str, Selection] = {"impetus (strict switching)": STRICT_SWITCHING}
 """Declared variants of impetus, tested after the main experiment and reported

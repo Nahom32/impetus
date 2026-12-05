@@ -227,7 +227,7 @@ class Selection:
     ranker: Ranker = field(default_factory=RuleRanker)
     switching: Switching = field(default_factory=SwitchingPolicy)
     stopping: Stopping = field(default_factory=RuleStopping)
-    lookahead: bool = False
+    lookahead: bool = True
     """Judge urgency on an objective's remaining work, where the domain pack
     estimates it, and reconsider when an objective becomes threatened, rather
     than on the next step alone and 30 minutes before the deadline."""

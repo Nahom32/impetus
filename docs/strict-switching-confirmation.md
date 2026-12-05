@@ -333,3 +333,11 @@ less slack), it is valid in the same scenarios (5 of 5 on G1 to G5, 5 of 5 on
 H1 to H5) with fewer unwarranted switches (1 against 3 on G1 to G5, 0 against
 1 on H1 to H5). The caveat stands: both workflows shaped the rule, so this
 shows it breaks nothing measured, not that it generalises.
+
+### Adoption
+
+Strict switching with lookahead is now impetus's default
+(`Selection(lookahead=True)`). Every published policy is pinned to the rule it
+ran with (`AS_RUN`, `STRICT_SWITCHING`, `DEADLINE_SCHEDULER`, `FIFO`, each with
+lookahead off), so every report, live replay, and figure regenerates
+unchanged.
