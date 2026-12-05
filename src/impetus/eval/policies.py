@@ -169,19 +169,25 @@ DEADLINE_SCHEDULER = Selection(
 )
 
 
+AS_RUN = Selection(switching=SwitchingPolicy(slack_alone_interrupts=True))
+"""Impetus as the experiment ran it: switching on the deadline tier whenever the
+challenger has less slack. Kept so Run 2 and the recorded live runs replay as
+reported; impetus's default is now strict switching (``STRICT_SWITCHING``)."""
+
 POLICIES: Mapping[str, Selection] = {
-    "impetus": Selection(),
+    "impetus": AS_RUN,
     "fifo": FIFO,
     "deadline scheduler": DEADLINE_SCHEDULER,
 }
 """The goal-selection policies the experiment compares, by the name each is
-reported under. ``Selection()`` is impetus's full arbitration: admission,
-urgency, deliverables unlocked, switching hysteresis, checkpoint and resume,
-and honest partial delivery."""
+reported under. ``AS_RUN`` is impetus's full arbitration as the experiment ran
+it: admission, urgency, deliverables unlocked, switching hysteresis, checkpoint
+and resume, and honest partial delivery."""
 
 
 STRICT_SWITCHING = Selection(switching=SwitchingPolicy(slack_alone_interrupts=False))
-"""Impetus, interrupting on the deadline tier only for a threatened deadline."""
+"""Impetus, interrupting on the deadline tier only for a threatened deadline:
+declared and tested as a variant, and now impetus's default (``Selection()``)."""
 
 VARIANTS: Mapping[str, Selection] = {"impetus (strict switching)": STRICT_SWITCHING}
 """Declared variants of impetus, tested after the main experiment and reported

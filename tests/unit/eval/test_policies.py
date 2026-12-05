@@ -162,3 +162,12 @@ def test_the_scheduler_policy_bundles_its_parts() -> None:
     assert isinstance(DEADLINE_SCHEDULER.ranker, DeadlineOrder)
     assert isinstance(DEADLINE_SCHEDULER.switching, PreemptOnUrgency)
     assert isinstance(DEADLINE_SCHEDULER.stopping, WhenDrained)
+
+
+def test_the_experiment_keeps_the_rule_it_ran_with() -> None:
+    from impetus.arbiter.selection import Selection
+    from impetus.arbiter.switching import SwitchingPolicy
+    from impetus.eval.policies import POLICIES, STRICT_SWITCHING
+
+    assert POLICIES["impetus"].switching == SwitchingPolicy(slack_alone_interrupts=True)
+    assert Selection().switching == STRICT_SWITCHING.switching
