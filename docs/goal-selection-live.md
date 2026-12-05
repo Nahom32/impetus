@@ -27,16 +27,16 @@ are; at Level 3 a partial delivery is judged by the judge model.
 | Valid runs | impetus | fifo | deadline scheduler |
 |---|---|---|---|
 | H1 | 0 of 3 | 0 of 3 | 0 of 3 |
-| H2 | 1 of 3 | 0 of 3 | 1 of 3 |
+| H2 | 1 of 3 | 0 of 3 | 2 of 3 |
 | H3 | 0 of 3 | 0 of 3 | 0 of 3 |
 | H4 | 0 of 3 | 0 of 3 | 0 of 3 |
 | H5 | 1 of 3 | 0 of 3 | 0 of 3 |
 
 | Policy | Valid runs | Credits per run | Credits per valid run | Switches | Unwarranted switches | H4: spent after worthless |
 |---|---|---|---|---|---|---|
-| impetus | 2 of 15 | 2.96 | 22.17 | 28 | 4 | 0.07 |
+| impetus | 2 of 15 | 2.94 | 22.09 | 24 | 4 | 0.07 |
 | fifo | 0 of 15 | 1.75 | n/a (none valid) | 0 | 0 | 0.00 |
-| deadline scheduler | 1 of 15 | 3.15 | 47.32 | 36 | 11 | 0.28 |
+| deadline scheduler | 2 of 15 | 3.12 | 23.41 | 28 | 8 | 0.28 |
 
 ## gemini/gemini-3.8-flash: Level 2: the model is the world
 
@@ -74,5 +74,5 @@ are; at Level 3 a partial delivery is judged by the judge model.
 
 | Model | Calls | Live calls | Model tokens |
 |---|---|---|---|
-| asicloud/minimax/minimax-m3 | 1590 | 126 | 1138125 |
-| gemini/gemini-3.8-flash | 1008 | 0 | 409769 |
+| asicloud/minimax/minimax-m3 | 1540 | 0 | 1098266 |
+| gemini/gemini-3.8-flash | 1008 | 0 | 409926 |

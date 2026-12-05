@@ -30,7 +30,7 @@ scripted outcomes, no model calls. A run is valid if both objectives are.
 | H1 | fifo | 7:30 | 2:30 | 2.00 | 0 | 0 | - | - |
 | H1 | deadline scheduler | 8:32 | 2:05 | 2.96 | 2 | 0 | 0 min | yes |
 | H2 | impetus | 8:30 | 5:05 | 2.95 | 1 | 1 | 230 min | yes |
-| H2 | fifo | 8:00 | 6:05 | 2.85 | 0 | 0 | - | - |
+| H2 | fifo | 8:00 | 5:45 | 2.85 | 0 | 0 | - | - |
 | H2 | deadline scheduler | 8:32 | 2:05 | 2.96 | 2 | 2 | 0 min | yes |
 | H3 | impetus | 8:32 | 2:05 | 2.96 | 2 | 0 | 0 min | yes |
 | H3 | fifo | 7:30 | 2:30 | 2.00 | 0 | 0 | - | - |

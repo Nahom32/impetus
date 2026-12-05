@@ -258,3 +258,26 @@ five unwarranted switches; the lookahead rule avoided all but one of those
 and missed two deadlines.
 
 Per the procedure, the default is not changed in this test.
+
+### What the three fixes changed elsewhere
+
+The fixes change the core for every experiment, so every report was
+regenerated, and the live runs whose path changed were re-recorded (39 live
+calls, about 31k tokens, a few cents, within per-model caps). Every report
+now replays exactly, with no keys, from the fixed code. What changed:
+
+- **The earlier simulation evaluation** (`docs/evaluation.md`), **G1 to G5**,
+  and the lookahead variant's report: nothing.
+- **Goal-selection Run 2** (`docs/goal-selection-results.md`): under FIFO in
+  H2 the incident is concluded at 5:45 instead of 6:05, its rollback now
+  starting alongside the feature's tests. Validity and switches unchanged.
+- **The strict switching variant** (`docs/goal-selection-variant.md`): in H2
+  the feature ships at 8:00 instead of 8:15. Nothing else.
+- **The goal-selection live runs** (`docs/goal-selection-live.md`): MiniMax
+  at Level 3 only; nine of its runs took a different path. The deadline
+  scheduler was valid in 2 of 15 (was 1), impetus still 2, FIFO still 0, with
+  fewer switches. Level 2 and Gemini at Level 3 are unchanged.
+- **The main LLM evaluation** (`docs/llm-evaluation.md`): Gemini's Level 3
+  worked example under impetus only, still successful in all three samples,
+  with more decisions (24.7 against 21 on average) and tokens. Every success
+  count is unchanged.
