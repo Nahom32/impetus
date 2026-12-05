@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from impetus.core.clock import ManualClock
-from impetus.core.ids import GoalId, ObjectiveId
+from impetus.core.ids import AttemptId, GoalId, ObjectiveId
 from impetus.eval.cluster import Cluster, Environment, Execution
 from impetus.eval.scenario import START, Scenario
 from impetus.eval.systems import Activity, Delivery, ImpetusSystem, System
@@ -50,6 +50,9 @@ class Run:
     """Each objective's budget; ``limit`` is the first one's."""
     owners: dict[GoalId, ObjectiveId] = field(default_factory=dict)
     """The objective each goal served, to attribute the jobs that ran."""
+    stopped: dict[AttemptId, datetime] = field(default_factory=dict)
+    """When each attempt stopped before finishing was stopped (paused, or no
+    longer needed), if the environment records it."""
 
 
 def simulate(
@@ -132,6 +135,7 @@ def simulate(
         deliveries=deliveries,
         limits=limits,
         owners=owners,
+        stopped=dict(getattr(cluster, "stopped", {})),
     )
 
 
