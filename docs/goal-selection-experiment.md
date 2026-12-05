@@ -476,3 +476,13 @@ anything else, in the held-out workflow or in the earlier evaluation. The
 caveat stands that the rule was chosen after seeing H2; it is confirmed here
 on the scenarios that motivated it, and a fresh held-out workflow would be
 needed to show that it generalises.
+
+### Adoption
+
+After these results, strict switching became impetus's default
+(`SwitchingPolicy(slack_alone_interrupts=False)`), since it changed no decision
+anywhere measured except the unwarranted switch in H2. The experiment keeps the
+rule it was run with: its `impetus` policy is `eval.policies.AS_RUN`, which
+lets less slack alone interrupt, so Run 2, the live runs, and the variant
+comparison regenerate exactly as reported. The caveat above stands: the rule
+has been confirmed only on the scenarios that motivated it.

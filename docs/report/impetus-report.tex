@@ -400,9 +400,12 @@ each failed requirement is recorded. \emph{Ranking} is lexicographic: priority,
 then deadline threat (less slack first), then required deliverables unlocked,
 then cost as a share of the budget, then a stable order. \emph{Switching
 hysteresis} retains the active goal unless a challenger's advantage outweighs
-interruption \cite{kinny1991commitment}: higher priority or a more urgent
-deadline always justifies a switch, unlocking more deliverables only by a margin,
-and lower cost never. A goal waiting on its own jobs is blocked rather than kept
+interruption \cite{kinny1991commitment}: higher priority always justifies a
+switch, a more urgent deadline does when that deadline is threatened, unlocking
+more deliverables only by a margin, and lower cost never. (The last condition on
+deadlines was adopted after the variant of \cref{sec:variant}; the experiments
+reported here used the earlier rule, under which less slack alone sufficed, and
+the variant made no difference to the eight scenarios of \cref{sec:results}.) A goal waiting on its own jobs is blocked rather than kept
 active, which lets independent jobs overlap.
 
 \subsection{Commitment, execution, and recovery}
@@ -962,7 +965,9 @@ unwarranted switch). With MiniMax doing the work it remained uninformative, as
 before; one of its runs needed replies that had not been recorded and, as
 declared, was not run. Since the rule was chosen after observing H2, these
 results confirm it only on the scenarios that motivated it; showing that it
-generalises requires a fresh held-out workflow.
+generalises requires a fresh held-out workflow. Since it changed no other
+decision anywhere we measured, we have nonetheless made it \impetus{}'s default;
+the results reported above remain those of the rule each was run with.
 
 \subsection{Results with language models}
 
@@ -1105,8 +1110,8 @@ calibrate the similarity layer; (iii)~ablate each mechanism against stronger
 baselines, including a concurrent queue, a queue with reservations, and an agent
 managing its own task list in context; (iv)~integrate a production claw-style
 harness on real tools, including a security analysis of a durable decision layer
-\cite{li2026defensible}; (v)~evaluate the stricter switching rule on a fresh
-held-out workflow before adopting it as the default, and run the in-context
+\cite{li2026defensible}; (v)~evaluate the stricter switching rule, now the
+default, on a fresh held-out workflow, and run the in-context
 agent baseline on the competing-objective workflow; (vi)~extend events to perception, with hysteresis
 on perceived predicates and a salience filter, keeping \impetus{} outside any
 control or safety loop; and (vii)~learn ranking and switching policies from
