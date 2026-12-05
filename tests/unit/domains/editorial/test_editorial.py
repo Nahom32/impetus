@@ -33,3 +33,29 @@ def test_the_pack_offers_a_skill_per_step_with_its_cost() -> None:
     assert made["draft_the_report"].foreground
     assert not made["edit_the_report"].foreground
     assert made["draft_the_brief"].estimated_cost == Usage(credits=0.5, minutes=60)
+
+
+def test_what_is_left_counts_every_step_not_done_and_paused_progress() -> None:
+
+    from impetus.core.lifecycle import GoalState
+    from impetus.core.records import Checkpoint, WakeOnJob
+    from impetus.domains.editorial.checks import WritingLeft
+    from impetus.domains.editorial.settings import Settings
+    from tests.factories import JOB, NOW, OBJ, goal, snapshot
+
+    brief = objective(desired_outcome="deliver the brief")
+    left = WritingLeft(Settings().costs)
+    assert left.minutes(brief, snapshot(objectives=(brief,))) is None  # not commissioned
+    drafting = goal("g", GoalState.ACTIVE, objective_id=OBJ, target_outcome="draft the brief")
+    assert left.minutes(brief, snapshot(drafting, objectives=(brief,))) == 60 + 30 + 15
+    paused = goal(
+        "g",
+        GoalState.SUSPENDED,
+        objective_id=OBJ,
+        target_outcome="draft the brief",
+        checkpoint=Checkpoint(summary="half", saved_at=NOW, data={"progress": 0.5}),
+        wake_conditions=(WakeOnJob(JOB),),
+    )
+    assert left.minutes(brief, snapshot(paused, objectives=(brief,))) == 30 + 30 + 15
+    drafted = goal("g", GoalState.SATISFIED, objective_id=OBJ, target_outcome="draft the brief")
+    assert left.minutes(brief, snapshot(drafted, objectives=(brief,))) == 30 + 15

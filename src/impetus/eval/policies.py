@@ -189,6 +189,11 @@ STRICT_SWITCHING = Selection(switching=SwitchingPolicy(slack_alone_interrupts=Fa
 """Impetus, interrupting on the deadline tier only for a threatened deadline:
 declared and tested as a variant, and now impetus's default (``Selection()``)."""
 
+LOOKAHEAD = Selection(lookahead=True)
+"""Strict switching with lookahead: urgency judged on an objective's remaining
+work, and a decision when an objective becomes threatened
+(``docs/strict-switching-confirmation.md``)."""
+
 VARIANTS: Mapping[str, Selection] = {"impetus (strict switching)": STRICT_SWITCHING}
 """Declared variants of impetus, tested after the main experiment and reported
 beside it (``docs/goal-selection-experiment.md``), never in place of it."""

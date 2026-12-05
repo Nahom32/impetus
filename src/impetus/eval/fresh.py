@@ -28,7 +28,14 @@ from impetus.core.budget import Usage
 from impetus.core.ids import ObjectiveId
 from impetus.eval.goal_selection import pauses, resumed_from_checkpoint
 from impetus.eval.metrics import measure
-from impetus.eval.policies import AS_RUN, DEADLINE_SCHEDULER, FIFO, systems
+from impetus.eval.policies import (
+    AS_RUN,
+    DEADLINE_SCHEDULER,
+    FIFO,
+    LOOKAHEAD,
+    STRICT_SWITCHING,
+    systems,
+)
 from impetus.eval.scenario import START, Input, Scenario
 from impetus.eval.simulate import Run, simulate
 from impetus.events.adapter import RawInput
@@ -67,13 +74,18 @@ RESUME_LATENCY = timedelta(minutes=15)
 RESUME_USAGE = Usage(credits=0.1)
 
 POLICIES: Mapping[str, Selection] = {
-    "strict switching": Selection(),
+    "strict switching": STRICT_SWITCHING,
     "as run (less slack)": AS_RUN,
     "deadline scheduler": DEADLINE_SCHEDULER,
     "fifo": FIFO,
 }
-"""The policies compared, by the name each is reported under. ``Selection()``
-is impetus's default, strict switching."""
+"""The policies compared, by the name each is reported under."""
+
+LOOKAHEAD_POLICIES: Mapping[str, Selection] = {
+    "strict switching": STRICT_SWITCHING,
+    "strict switching with lookahead": LOOKAHEAD,
+}
+"""The declared lookahead variant beside the rule it amends."""
 
 
 def _script(outcome: str) -> JobSpec:

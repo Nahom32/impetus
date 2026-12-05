@@ -97,6 +97,7 @@ def build(
 
     _introduce_objectives(store, config.objectives, clock)
     policy = selection or Selection()
+    remaining = domain.remaining_work if (domain and policy.lookahead) else None
     agent = Agent(
         store,
         clock,
@@ -107,6 +108,7 @@ def build(
             switching=policy.switching,
             stopping=policy.stopping,
             urgency=UrgencyEstimator(margin=config.deadline_warning),
+            remaining=remaining,
             delivery=domain.delivery if domain else None,
             new_goal_id=new_goal_id or ids.new_goal_id,
             new_decision_id=new_decision_id or ids.new_decision_id,
@@ -121,6 +123,7 @@ def build(
         interpreters=semantics.interpreters,
         max_rounds=config.max_rounds,
         deadline_warning=config.deadline_warning,
+        remaining_work=remaining,
     )
     return Runtime(agent, store, clock, executor, domain, closers, semantics, providers.built)
 

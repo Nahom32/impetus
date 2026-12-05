@@ -218,3 +218,20 @@ def test_each_objective_is_delivered_by_its_own_check() -> None:
         work("tr", TRIAGE, GoalState.SATISFIED, repeat), work("v", VERIFY), work("rc", ROOT_CAUSE)
     )
     assert check.ready(obj, explained) == "the service is verified healthy"
+
+
+def test_what_is_left_of_a_feature_and_of_an_incident() -> None:
+    from impetus.core.lifecycle import GoalState
+    from impetus.domains.ops.checks import OpsLeft
+    from impetus.domains.ops.settings import IMPLEMENT, TRIAGE, Settings
+    from tests.factories import OBJ, goal, objective, snapshot
+
+    left = OpsLeft(Settings())
+    obj = objective()
+    assert left.minutes(obj, snapshot(objectives=(obj,))) is None  # no work yet
+    implementing = goal("g", GoalState.ACTIVE, objective_id=OBJ, target_outcome=IMPLEMENT)
+    feature = snapshot(implementing, objectives=(obj,))
+    assert left.minutes(obj, feature) == 240 + 60 + 120 + 30
+    triaged = goal("g", GoalState.SATISFIED, objective_id=OBJ, target_outcome=TRIAGE)
+    incident = snapshot(triaged, objectives=(obj,))
+    assert left.minutes(obj, incident) == 20 + 15

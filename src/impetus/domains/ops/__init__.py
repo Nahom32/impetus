@@ -18,7 +18,7 @@ check for each kind of objective. It reuses the core unchanged.
 from collections.abc import Mapping
 from typing import Any
 
-from impetus.domains.ops.checks import OpsDelivered
+from impetus.domains.ops.checks import OpsDelivered, OpsLeft
 from impetus.domains.ops.motives import (
     FeatureProgress,
     HealthReport,
@@ -44,6 +44,7 @@ def pack(options: Mapping[str, Any]) -> DomainPack:
             HealthReport(settings),
         ),
         delivery=OpsDelivered(),
+        remaining_work=OpsLeft(settings),
     )
 
 

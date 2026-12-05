@@ -16,7 +16,7 @@ job. It reuses the core unchanged.
 from collections.abc import Mapping
 from typing import Any
 
-from impetus.domains.editorial.checks import WritingDelivered
+from impetus.domains.editorial.checks import WritingDelivered, WritingLeft
 from impetus.domains.editorial.motives import Commission, WritingProgress
 from impetus.domains.editorial.settings import Settings
 from impetus.domains.editorial.skills import skills
@@ -30,6 +30,7 @@ def pack(options: Mapping[str, Any]) -> DomainPack:
         skills=skills(settings),
         motives=(Commission(settings), WritingProgress(settings)),
         delivery=WritingDelivered(),
+        remaining_work=WritingLeft(settings.costs),
     )
 
 
