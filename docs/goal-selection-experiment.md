@@ -354,9 +354,11 @@ by `impetus eval --goal-selection --llm`.
 - **Level 3 with MiniMax tells the policies apart only weakly, because its
   agent cannot reliably do the tasks.** Over all its runs, 54% of its tool
   calls under impetus and the scheduler (66% under FIFO) belonged to a
-  different task (checking health before implementing, say), about half its
-  attempted tool calls were refused for exceeding the task's allowance, and a
-  quarter of its tasks failed. Incidents then expired and features shipped
+  different task (checking health before implementing, say), over a third of
+  its attempted tool calls were refused for exceeding the task's allowance, and
+  a quarter of its tasks failed (more than half under FIFO). (Corrected: an
+  earlier version said about half were refused, dividing refusals by completed
+  rather than attempted calls, and understated FIFO's failed tasks.) Incidents then expired and features shipped
   without passing their checks under every policy. Impetus was still the most
   often valid (2 of 15, against 1 and 0), but with so few valid runs the
   comparison says little: no goal-selection policy can make up for an agent
@@ -504,4 +506,6 @@ unchanged (under FIFO in H2 the incident now concludes at 5:45, not 6:05);
 in the live runs, only MiniMax at Level 3 changed, the deadline scheduler
 there being valid in 2 of 15 rather than 1. The figures above for MiniMax's
 agent (its share of calls to another task's tools, refused calls, failed
-tasks) describe the original recording.
+tasks) were recomputed on the re-recorded runs and hold: 51 to 66% of calls to
+another task's tools, 35 to 41% of attempted calls refused, and 24 to 28% of
+tasks failed under impetus and the scheduler, 60% under FIFO.
