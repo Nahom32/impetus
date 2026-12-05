@@ -78,3 +78,45 @@ def test_policy_is_configurable() -> None:
 def test_unlock_margin_must_be_positive() -> None:
     with pytest.raises(ValueError, match="unlock_margin"):
         SwitchingPolicy(unlock_margin=0)
+
+
+STRICT = SwitchingPolicy(slack_alone_interrupts=False)
+
+STRICT_CASES = {
+    "less slack alone does not": (Option("cur", slack=300), Option("new", slack=120), False),
+    "a threatened deadline does": (
+        Option("cur", slack=300),
+        Option("new", threat=Threat.THREATENED, slack=5),
+        True,
+    ),
+    "a deadline that cannot be met does": (
+        Option("cur"),
+        Option("new", threat=Threat.CRITICAL, slack=-10),
+        True,
+    ),
+    "higher priority still does": (Option("cur"), Option("new", priority=2), True),
+}
+
+
+@pytest.mark.parametrize(
+    ("current", "challenger", "switch"), STRICT_CASES.values(), ids=STRICT_CASES.keys()
+)
+def test_strict_switching_needs_a_threatened_deadline(
+    current: Option, challenger: Option, switch: bool
+) -> None:
+    decision = STRICT.decide(active(current), challenger.assessed())
+    assert decision.switch is switch
+
+
+def test_by_default_less_slack_alone_interrupts() -> None:
+    assert POLICY.decide(
+        active(Option("cur", slack=300)), Option("new", slack=120).assessed()
+    ).switch
+
+
+def test_strict_switching_says_why_it_keeps_the_active_goal() -> None:
+    keep = STRICT.decide(active(Option("cur", slack=300)), Option("new", slack=120).assessed())
+    assert keep.reason == (
+        "keeping 'cur': 'new' has less slack (more slack before its deadline than 'new'),"
+        " but its deadline is not threatened"
+    )

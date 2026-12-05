@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from impetus.arbiter.selection import Selection
 from impetus.core.budget import Usage
 from impetus.core.clock import ManualClock
 from impetus.core.protocols import ModelClient
@@ -168,10 +169,11 @@ class HeldOutLive:
     samples: int = 1
     levels: Sequence[int] = (2, 3)
     scenarios: Sequence[Scenario] = HELD_OUT
+    policies: Mapping[str, Selection] = field(default_factory=lambda: dict(POLICIES))
     results: dict[int, list[Result]] = field(default_factory=dict)
 
     def run(self) -> dict[int, list[Result]]:
-        made = systems()
+        made = systems(self.policies)
         for level in self.levels:
             if level not in (2, 3):
                 raise ValueError(f"the held-out experiment has levels 2 and 3, not {level}")
@@ -179,7 +181,7 @@ class HeldOutLive:
             for scenario in self.scenarios:
                 for sample in range(self.samples):
                     model = self.model_for(sample)
-                    for policy in POLICIES:
+                    for policy in self.policies:
                         found.append(self._one(level, scenario, sample, model, policy, made))
             self.results[level] = found
         return self.results

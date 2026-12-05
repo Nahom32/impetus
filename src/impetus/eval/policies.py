@@ -26,7 +26,7 @@ from pathlib import Path
 from impetus.arbiter.candidates import Candidate, Waiting
 from impetus.arbiter.ranking import Assessed
 from impetus.arbiter.selection import Selection, Stop, has_work
-from impetus.arbiter.switching import Switch
+from impetus.arbiter.switching import Switch, SwitchingPolicy
 from impetus.core.clock import ManualClock
 from impetus.core.protocols import DeliveryCheck
 from impetus.core.records import DecisionAction, Event
@@ -180,6 +180,16 @@ urgency, deliverables unlocked, switching hysteresis, checkpoint and resume,
 and honest partial delivery."""
 
 
-def systems() -> dict[str, Callable[[Config, ManualClock, Environment, Path], ImpetusSystem]]:
+STRICT_SWITCHING = Selection(switching=SwitchingPolicy(slack_alone_interrupts=False))
+"""Impetus, interrupting on the deadline tier only for a threatened deadline."""
+
+VARIANTS: Mapping[str, Selection] = {"impetus (strict switching)": STRICT_SWITCHING}
+"""Declared variants of impetus, tested after the main experiment and reported
+beside it (``docs/goal-selection-experiment.md``), never in place of it."""
+
+
+def systems(
+    policies: Mapping[str, Selection] = POLICIES,
+) -> dict[str, Callable[[Config, ManualClock, Environment, Path], ImpetusSystem]]:
     """A system factory for every policy, each on the shared executor."""
-    return {name: on_shared_executor(name, policy) for name, policy in POLICIES.items()}
+    return {name: on_shared_executor(name, policy) for name, policy in policies.items()}

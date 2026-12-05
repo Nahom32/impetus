@@ -123,6 +123,12 @@ def _parser() -> argparse.ArgumentParser:
         " (no model calls)",
     )
     evaluate.add_argument(
+        "--variants",
+        action="store_true",
+        help="with --goal-selection: run impetus beside its declared variants instead"
+        " (no model calls)",
+    )
+    evaluate.add_argument(
         "--max-live-tokens",
         action="append",
         default=[],
@@ -413,7 +419,17 @@ def _eval(args: argparse.Namespace) -> int:
     if args.goal_selection:
         from impetus.eval import goal_selection  # only when evaluating
 
-        text = goal_selection.render(goal_selection.evaluate())
+        if args.variants:
+            from impetus.eval.policies import POLICIES, VARIANTS
+
+            chosen = {"impetus": POLICIES["impetus"], **VARIANTS}
+            text = goal_selection.render(
+                goal_selection.evaluate(policies=chosen),
+                title="# Goal-selection experiment: declared variants",
+                intro=goal_selection.VARIANTS_INTRO,
+            )
+        else:
+            text = goal_selection.render(goal_selection.evaluate())
         if args.output is None:
             print(text)
         else:

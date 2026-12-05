@@ -10,6 +10,10 @@ ranking tier that separates them:
 - unlocking more deliverables justifies one only by at least ``unlock_margin``;
 - being cheaper never does.
 
+With ``slack_alone_interrupts=False``, leading on the deadline tier justifies a
+switch only if the challenger's own deadline is threatened: having less slack
+than the active goal, while neither deadline is in danger, does not.
+
 An active goal waiting on its own running jobs isn't a candidate at all (see
 ``candidates.gather``): it gets blocked on them, freeing the foreground.
 """
@@ -17,6 +21,7 @@ An active goal waiting on its own running jobs isn't a candidate at all (see
 from dataclasses import dataclass
 
 from impetus.arbiter.ranking import Assessed, Tier, compare, deciding_tier, rank_of
+from impetus.arbiter.urgency import Threat
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +36,8 @@ class SwitchingPolicy:
     """The least important tier at which a challenger may interrupt."""
     unlock_margin: int = 2
     """Extra deliverables a challenger must unlock to interrupt on that tier alone."""
+    slack_alone_interrupts: bool = True
+    """Whether less slack alone, with no deadline threatened, may interrupt."""
 
     def __post_init__(self) -> None:
         if self.unlock_margin < 1:
@@ -48,6 +55,16 @@ class SwitchingPolicy:
                 False,
                 f"keeping {name!r}: {other!r} leads only on {tier.name.lower()}"
                 f" ({why}), not enough to interrupt it",
+            )
+        if (
+            tier is Tier.THREAT
+            and not self.slack_alone_interrupts
+            and challenger.urgency.threat is Threat.NONE
+        ):
+            return Switch(
+                False,
+                f"keeping {name!r}: {other!r} has less slack ({why}),"
+                " but its deadline is not threatened",
             )
         if tier is Tier.UNLOCKS and c.unlocks - a.unlocks < self.unlock_margin:
             return Switch(
