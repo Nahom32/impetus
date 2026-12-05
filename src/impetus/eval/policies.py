@@ -1,0 +1,168 @@
+"""Goal-selection policies that compete with impetus on the shared executor.
+
+Each policy is a ``Selection`` (a ranker, a switching rule, and a stopping
+rule), listed in ``POLICIES`` with impetus's own rules, and runs through
+``eval.systems.on_shared_executor`` (``systems()`` makes all three), so every
+policy has
+the same admission, budget reservations, concurrency, and exactly-once
+dispatch. They differ only in which goal they select, when they switch, and
+when they stop.
+
+- **FIFO**: work in the order it arrived, never interrupt the goal in hand, and
+  deliver an objective once the queue is drained. This is the persistent task
+  queue's policy, on the shared executor.
+- **Deadline scheduler**: work on the objective with the highest priority, then
+  the nearest deadline, and preempt the goal in hand the moment something is
+  strictly better on either; deliver once the queue is drained. It sees the same
+  motives and evidence as impetus, so it is the strongest simple competitor:
+  it reacts to every change in priority or deadline, with no notion of the cost
+  of switching, of deferring work, or of a partial delivery.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+from impetus.arbiter.candidates import Candidate, Waiting
+from impetus.arbiter.ranking import Assessed
+from impetus.arbiter.selection import Selection, Stop
+from impetus.arbiter.switching import Switch
+from impetus.core.clock import ManualClock
+from impetus.core.protocols import DeliveryCheck
+from impetus.core.records import DecisionAction, Event
+from impetus.core.snapshot import Snapshot
+from impetus.eval.cluster import Environment
+from impetus.eval.systems import ImpetusSystem, on_shared_executor
+from impetus.runtime.config import Config
+
+LATEST = datetime.max.replace(tzinfo=UTC)
+"""Work with no evidence sorts after everything that has some."""
+
+
+def arrival(candidate: Candidate) -> datetime | None:
+    """When the work first arrived: its earliest supporting evidence."""
+    times = [e.observed_at for e in candidate.work.evidence]
+    return min(times) if times else None
+
+
+def _arrival_key(assessed: Assessed) -> datetime:
+    return arrival(assessed.candidate) or LATEST
+
+
+class ArrivalOrder:
+    """Oldest work first; work that arrived together keeps the order it was
+    proposed in, as a queue keeps the order tasks were appended."""
+
+    def rank(self, assessed: Sequence[Assessed]) -> list[Assessed]:
+        return sorted(assessed, key=_arrival_key)
+
+    def explain(self, better: Assessed, worse: Assessed) -> str:
+        return f"queued after {better.candidate.outcome!r}"
+
+
+class NeverInterrupt:
+    """The goal in hand runs until it is done or waits on its own jobs."""
+
+    def decide(self, active: Assessed, challenger: Assessed) -> Switch:
+        return Switch(
+            False,
+            f"keeping {active.candidate.outcome!r}: work is never interrupted;"
+            f" {challenger.candidate.outcome!r} waits its turn",
+        )
+
+
+class WhenDrained:
+    """Deliver once nothing is left to run or wait for.
+
+    There is no delivery check and no partial delivery: whatever was done is
+    delivered when the queue is drained. Work the budget cannot cover, or that
+    needs an approval the agent lacks, is skipped by the shared admission and
+    so never holds the queue open.
+    """
+
+    def ready(
+        self, trigger: Event, snapshot: Snapshot, delivery: DeliveryCheck | None
+    ) -> Stop | None:
+        return None
+
+    def idle(
+        self,
+        trigger: Event,
+        snapshot: Snapshot,
+        assessed: Sequence[Assessed],
+        waiting: Sequence[Waiting],
+    ) -> Stop:
+        running = sorted(g.id for g in snapshot.open_goals() if g.outstanding_jobs)
+        pending = sorted(w.goal.id for w in waiting)
+        if running or pending:
+            names = ", ".join(sorted({*running, *pending}))
+            return Stop(DecisionAction.WAIT, f"the queue is not drained; waiting on {names}")
+        for objective in sorted(snapshot.objectives.values(), key=lambda o: o.id):
+            if not objective.concluded and snapshot.goals_for(objective.id):
+                return Stop(
+                    DecisionAction.DELIVER,
+                    f"the queue is drained; delivering {objective.id}",
+                    objective.id,
+                )
+        return Stop(DecisionAction.WAIT, "nothing is queued")
+
+
+FIFO = Selection(ranker=ArrivalOrder(), switching=NeverInterrupt(), stopping=WhenDrained())
+
+
+def _urgency_key(assessed: Assessed) -> tuple[int, datetime]:
+    """Higher priority first, then the nearer deadline; no deadline sorts last."""
+    objective = assessed.candidate.objective
+    return (-objective.priority, objective.deadline or LATEST)
+
+
+class DeadlineOrder:
+    """Highest objective priority first, then the nearest deadline, then arrival."""
+
+    def rank(self, assessed: Sequence[Assessed]) -> list[Assessed]:
+        return sorted(assessed, key=lambda a: (_urgency_key(a), _arrival_key(a)))
+
+    def explain(self, better: Assessed, worse: Assessed) -> str:
+        b, w = better.candidate.objective, worse.candidate.objective
+        if b.priority != w.priority:
+            return f"priority {w.priority} is below {b.priority} for {better.candidate.outcome!r}"
+        if _urgency_key(better) != _urgency_key(worse):
+            due = b.deadline.isoformat() if b.deadline else "none"
+            return f"{better.candidate.outcome!r} is due sooner ({due})"
+        return f"queued after {better.candidate.outcome!r}"
+
+
+class PreemptOnUrgency:
+    """Switch the moment a challenger is strictly better on priority or deadline.
+
+    Arrival order alone never interrupts: work that is merely older waits.
+    """
+
+    def decide(self, active: Assessed, challenger: Assessed) -> Switch:
+        name, other = active.candidate.outcome, challenger.candidate.outcome
+        if _urgency_key(challenger) < _urgency_key(active):
+            return Switch(
+                True, f"preempting {name!r}: {other!r} has a higher priority or a nearer deadline"
+            )
+        return Switch(False, f"keeping {name!r}: {other!r} is no more urgent")
+
+
+DEADLINE_SCHEDULER = Selection(
+    ranker=DeadlineOrder(), switching=PreemptOnUrgency(), stopping=WhenDrained()
+)
+
+
+POLICIES: Mapping[str, Selection] = {
+    "impetus": Selection(),
+    "fifo": FIFO,
+    "deadline scheduler": DEADLINE_SCHEDULER,
+}
+"""The goal-selection policies the experiment compares, by the name each is
+reported under. ``Selection()`` is impetus's full arbitration: admission,
+urgency, deliverables unlocked, switching hysteresis, checkpoint and resume,
+and honest partial delivery."""
+
+
+def systems() -> dict[str, Callable[[Config, ManualClock, Environment, Path], ImpetusSystem]]:
+    """A system factory for every policy, each on the shared executor."""
+    return {name: on_shared_executor(name, policy) for name, policy in POLICIES.items()}
