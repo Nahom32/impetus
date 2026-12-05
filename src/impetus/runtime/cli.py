@@ -123,6 +123,11 @@ def _parser() -> argparse.ArgumentParser:
         " (no model calls)",
     )
     evaluate.add_argument(
+        "--fresh-workflow",
+        action="store_true",
+        help="run the strict switching confirmation test on its fresh workflow (no model calls)",
+    )
+    evaluate.add_argument(
         "--variants",
         action="store_true",
         help="with --goal-selection: run impetus beside its declared variants instead"
@@ -414,6 +419,17 @@ def _eval_llm(args: argparse.Namespace) -> int:
 def _eval(args: argparse.Namespace) -> int:
     if args.plots is not None:
         return _plots(args)
+    if args.fresh_workflow:
+        from impetus.eval import fresh  # only when evaluating
+
+        text = fresh.render(fresh.evaluate())
+        if args.output is None:
+            print(text)
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(text)
+            print(f"wrote {args.output}")
+        return 0
     if args.goal_selection and args.llm:
         return _goal_selection_llm(args)
     if args.goal_selection:

@@ -57,7 +57,7 @@ class Result:
     """Which sample of a repeated (live) run; 0 in simulation."""
 
 
-def _pauses(run: Run) -> list[tuple[str, datetime]]:
+def pauses(run: Run) -> list[tuple[str, datetime]]:
     """Attempts stopped and then resumed by a later attempt of the same goal,
     with when each was stopped."""
     paused = [
@@ -69,7 +69,7 @@ def _pauses(run: Run) -> list[tuple[str, datetime]]:
     return sorted(paused, key=lambda p: p[1])
 
 
-def _resumed_from_checkpoint(
+def resumed_from_checkpoint(
     run: Run, scenario: Scenario, pauses: Sequence[tuple[str, datetime]]
 ) -> bool | None:
     """Whether every paused goal's work was done once: all its attempts together
@@ -125,8 +125,8 @@ def result_of(
     validity (a judge's, say); by default they are the evaluation's own."""
     metrics = measure(run)
     judged = dict(verdicts) if verdicts is not None else dict(metrics.objectives)
-    pauses = _pauses(run)
-    first = pauses[0][1] - (START + ALERT_AT) if pauses else None
+    paused = pauses(run)
+    first = paused[0][1] - (START + ALERT_AT) if paused else None
     return Result(
         scenario=scenario.name.split(":")[0],
         policy=policy,
@@ -134,10 +134,10 @@ def result_of(
         verdicts={o: verdict for o, (verdict, _) in judged.items()},
         delivered={str(o): d.at for o, d in run.deliveries.items()},
         credits=metrics.used.get("credits", 0.0),
-        switches=len(pauses),
-        unwarranted=_unwarranted(run, scenario, pauses),
+        switches=len(paused),
+        unwarranted=_unwarranted(run, scenario, paused),
         alert_to_switch=first,
-        resumed_from_checkpoint=_resumed_from_checkpoint(run, scenario, pauses),
+        resumed_from_checkpoint=resumed_from_checkpoint(run, scenario, paused),
         spent_after_worthless=_spent_after_worthless(run, scenario),
     )
 
