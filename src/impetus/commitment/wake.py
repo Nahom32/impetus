@@ -3,6 +3,9 @@
 - Suspend: more valuable work interrupts the goal. Save a checkpoint, and
   resume when the interrupting goal changes state (finishes, blocks, or is
   set aside itself), or when one of the goal's own jobs finishes.
+- Pause: foreground work in progress is interrupted. Like suspending, but its
+  running attempt is stopped, so the goal resumes only when the interrupting
+  goal changes state, never because its own stopped attempt finished.
 - Block: the goal can't progress until something external happens. Wake it on
   its running jobs, on unsatisfied dependencies, and at its objective's
   deadline, so it is reconsidered before time runs out.
@@ -46,6 +49,30 @@ def suspend(
     wake: tuple[WakeCondition, ...] = (WakeOnGoal(interrupted_by), *_job_wakes(goal))
     suspended = goal.transition(GoalState.SUSPENDED, checkpoint=checkpoint, wake_conditions=wake)
     return release_if_idle(objective, suspended)
+
+
+def pause(
+    objective: Objective, goal: Goal, *, interrupted_by: GoalId, reason: str, at: datetime
+) -> tuple[Objective, Goal]:
+    """Move Active foreground work to Suspended while its attempt is stopped.
+
+    The checkpoint names the stopped attempt. The goal wakes only on the goal
+    that interrupted it: its own attempt finishing is the stop, not progress.
+    """
+    checkpoint = Checkpoint(
+        summary=f"paused, interrupted by {interrupted_by}: {reason}",
+        saved_at=at,
+        data={
+            "interrupted_by": interrupted_by,
+            "attempts": goal.attempts,
+            "paused_attempt": goal.attempts,
+            "evidence_seen": len(goal.evidence),
+        },
+    )
+    paused = goal.transition(
+        GoalState.SUSPENDED, checkpoint=checkpoint, wake_conditions=(WakeOnGoal(interrupted_by),)
+    )
+    return release_if_idle(objective, paused)
 
 
 def block(

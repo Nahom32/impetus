@@ -40,6 +40,8 @@ def test_capability_view() -> None:
         permissions=frozenset({"gpu"}),
         preconditions=("dataset is downloaded",),
     )
+    assert not s.capability.foreground
+    assert skill(foreground=True).capability.foreground
 
 
 def test_fixed_estimate() -> None:

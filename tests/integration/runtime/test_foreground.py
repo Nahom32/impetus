@@ -1,0 +1,98 @@
+"""Foreground work through the whole loop: interrupted, paused, and resumed.
+
+The agent is implementing something (four hours of its own work) when a more
+important objective asks for a triage. It pauses the implementation, triages,
+and then resumes the implementation from where it stopped, doing only the
+work that remained.
+"""
+
+from datetime import timedelta
+
+from impetus.arbiter.policy import RuleArbiter
+from impetus.commitment.manager import CommitmentManager
+from impetus.core.budget import Usage
+from impetus.core.clock import ManualClock
+from impetus.core.ids import GoalId, ObjectiveId
+from impetus.core.lifecycle import GoalState
+from impetus.core.protocols import GoalStore
+from impetus.core.records import Goal
+from impetus.events.sources.user import UserRequest
+from impetus.execution.simulated import JobSpec, SimulatedExecutor
+from impetus.motives.registry import MotiveRegistry
+from impetus.runtime.loop import Agent
+from tests.factories import OBJ
+from tests.integration.runtime.helpers import Requests, seed_objective
+from tests.unit.arbiter.helpers import registry, skill
+
+URGENT = ObjectiveId("obj_urgent")
+LATENCY = {"implement": timedelta(hours=4), "triage": timedelta(minutes=30)}
+
+
+def work(goal: Goal, attempt: object) -> JobSpec:
+    hours = LATENCY[goal.target_outcome].total_seconds() / 3600
+    return JobSpec(latency=LATENCY[goal.target_outcome], usage=Usage(gpu_hours=hours))
+
+
+def ask(text: str, objective: ObjectiveId) -> UserRequest:
+    return UserRequest(principal="user", text=text, objective_id=objective, message_id=text)
+
+
+def goal_for(store: GoalStore, outcome: str) -> GoalId:
+    [found] = [g.id for g in store.snapshot().goals.values() if g.target_outcome == outcome]
+    return found
+
+
+def test_foreground_work_is_paused_for_more_important_work_and_resumed(
+    store: GoalStore, clock: ManualClock
+) -> None:
+    seed_objective(store)
+    seed_objective(store, id=URGENT, priority=3)
+    executor = SimulatedExecutor(clock, work)
+    agent = Agent(
+        store,
+        clock,
+        motives=MotiveRegistry([Requests()]),
+        capabilities=registry(skill("validate", foreground=True)),
+        arbiter=RuleArbiter(),
+        commitment=CommitmentManager(foreground=lambda capability: True),
+        executor=executor,
+    )
+    start = clock.now()
+
+    agent.handle(ask("implement", OBJ))
+    agent.collect()  # the job's acknowledgement
+    implement = goal_for(store, "implement")
+    # the agent is doing it, so it holds the foreground rather than waiting on it
+    assert store.snapshot().goal(implement).state is GoalState.ACTIVE
+
+    clock.advance(timedelta(hours=1))
+    agent.handle(ask("triage", URGENT))
+    triage = goal_for(store, "triage")
+    agent.collect()  # the paused attempt's report, and the triage's acknowledgement
+    paused = store.snapshot().goal(implement)
+    assert paused.state is GoalState.SUSPENDED
+    assert paused.checkpoint is not None
+    assert paused.checkpoint.data["progress"] == 0.25
+    assert store.snapshot().goal(triage).state is GoalState.ACTIVE
+    assert executor.cancelled == [f"{implement}/attempt-1"]
+
+    clock.advance(timedelta(minutes=30))
+    agent.collect()  # the triage is done; the implementation resumes
+    assert store.snapshot().goal(triage).state is GoalState.SATISFIED
+    assert store.snapshot().goal(implement).state is GoalState.ACTIVE
+    assert executor.started == [
+        f"{implement}/attempt-1",
+        f"{triage}/attempt-1",
+        f"{implement}/attempt-2",
+    ]
+
+    clock.advance(timedelta(hours=2, minutes=59))
+    agent.collect()
+    assert store.snapshot().goal(implement).state is GoalState.ACTIVE  # three hours remained
+    clock.advance(timedelta(minutes=1))
+    agent.collect()
+    done = store.snapshot()
+    assert done.goal(implement).state is GoalState.SATISFIED
+    assert clock.now() - start == timedelta(hours=4, minutes=30)
+    # one hour before the pause, three after it: the four hours of work, once
+    assert done.objective(OBJ).budget.spent == Usage(gpu_hours=4)

@@ -24,8 +24,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from impetus.core.budget import Allowance, Usage
-from impetus.core.ids import GoalId, ObjectiveId
-from impetus.core.lifecycle import TERMINAL_STATES
+from impetus.core.ids import GoalId, ObjectiveId, attempt_id
+from impetus.core.lifecycle import TERMINAL_STATES, GoalState
 from impetus.core.protocols import Clock, GoalStore, UnitOfWork
 from impetus.core.records import (
     Event,
@@ -34,6 +34,7 @@ from impetus.core.records import (
     Goal,
     Objective,
     Outcome,
+    OutcomeStatus,
     observed_evidence,
 )
 from impetus.core.snapshot import Snapshot
@@ -165,7 +166,7 @@ def _apply_outcome(uow: UnitOfWork, changes: _Changes, event: Event, outcome: Ou
         goal = _release_if_idle(changes, _settle(changes, goal, outcome))
         changes.notes.append(f"settled a late outcome for {goal.state} goal {goal.id}")
     elif outcome.is_final:
-        goal = _settle(changes, goal, outcome)
+        goal = _record_pause(_settle(changes, goal, outcome), outcome)
     elif outcome.job_id is not None and outcome.job_id not in goal.outstanding_jobs:
         owner = changes.snapshot.goal_for_job(outcome.job_id)
         if owner is None:
@@ -174,6 +175,40 @@ def _apply_outcome(uow: UnitOfWork, changes: _Changes, event: Event, outcome: Ou
             changes.notes.append(f"job {outcome.job_id} is already outstanding on {owner.id}")
     if goal != changes.goal(goal.id):
         changes.goals[goal.id] = goal
+
+
+def _record_pause(goal: Goal, outcome: Outcome) -> Goal:
+    """When paused work's stopped attempt reports, note how far it got.
+
+    The checkpoint of a goal paused by an interruption names the attempt that
+    was stopped; its ``cancelled`` report says how much of the work was done
+    (``progress``, if the executor knows), so the resumed attempt is briefed to
+    continue from there.
+    """
+    checkpoint = goal.checkpoint
+    if goal.state is not GoalState.SUSPENDED or checkpoint is None:
+        return goal
+    paused = checkpoint.data.get("paused_attempt")
+    if (
+        not isinstance(paused, int)
+        or outcome.status is not OutcomeStatus.CANCELLED
+        or outcome.attempt_id != attempt_id(goal.id, paused)
+    ):
+        return goal
+    progress = next(
+        (e.data["progress"] for e in outcome.evidence if isinstance(e.data.get("progress"), float)),
+        None,
+    )
+    if progress is None:
+        return goal
+    return replace(
+        goal,
+        checkpoint=replace(
+            checkpoint,
+            summary=f"{checkpoint.summary}; {progress:.0%} of the work was done",
+            data={**checkpoint.data, "progress": progress},
+        ),
+    )
 
 
 def _report_evidence(event: Event, outcome: Outcome) -> tuple[Evidence, ...]:

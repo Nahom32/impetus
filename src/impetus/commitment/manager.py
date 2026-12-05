@@ -20,6 +20,7 @@ from impetus.commitment.stopping import (
     latest_final,
 )
 from impetus.commitment.wake import block, resume_dependents, suspend
+from impetus.commitment.wake import pause as pause_work
 from impetus.core.ids import DedupKey, GoalId, attempt_id, new_goal_id
 from impetus.core.lifecycle import OPEN_STATES, ClosureReason, GoalState
 from impetus.core.protocols import UnitOfWork
@@ -31,6 +32,7 @@ from impetus.core.records import (
     Event,
     EventKind,
     Goal,
+    OutcomeStatus,
     Proposal,
 )
 
@@ -50,7 +52,12 @@ class CommitmentManager:
 
     ``completion`` decides when a goal's evidence shows it is done (by default,
     when its latest attempt succeeded). A goal that has not passed after
-    ``max_attempts`` attempts is closed as failed.
+    ``max_attempts`` attempts is closed as failed; attempts stopped because the
+    work was paused do not count.
+
+    ``foreground`` says whether a capability is foreground work: work the agent
+    does itself, which keeps its goal Active while it runs and is paused, not
+    left running, when another goal takes the foreground.
     """
 
     def __init__(
@@ -59,12 +66,14 @@ class CommitmentManager:
         completion: CompletionCheck | None = None,
         max_attempts: int = 3,
         new_goal_id: Callable[[], GoalId] = new_goal_id,
+        foreground: Callable[[str], bool] = lambda capability: False,
     ) -> None:
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
         self._completion = completion or LatestAttemptSucceeded()
         self._max_attempts = max_attempts
         self._new_goal_id = new_goal_id
+        self._foreground = foreground
 
     # ------------------------------------------------------------------ review
 
@@ -96,12 +105,12 @@ class CommitmentManager:
         ``max_attempts``, nor mistaken for work still to do once it is done.
         """
         latest = latest_final(session, goal)
-        if latest is None:
-            return
+        if latest is None or latest.status is OutcomeStatus.CANCELLED:
+            return  # unfinished, or stopped because the work was paused
         if self._completion.passed(goal, latest, session.uow.snapshot()):
             session.finish(goal, GoalState.SATISFIED)
-        elif goal.attempts >= self._max_attempts:
-            note = f"{goal.attempts} attempt(s) did not pass; the last {latest.status}"
+        elif (tried := _counted_attempts(session, goal)) >= self._max_attempts:
+            note = f"{tried} attempt(s) did not pass; the last {latest.status}"
             session.finish(goal, GoalState.CLOSED, reason=ClosureReason.FAILED, note=note)
 
     # ------------------------------------------------------------ cancellation
@@ -142,7 +151,7 @@ class CommitmentManager:
                 assert decision.goal_id is not None
                 start = self._continue(session, decision.goal_id)
             case DecisionAction.WAIT:
-                _block_active_if_waiting_on_jobs(session)
+                _block_active_if_waiting_on_jobs(session, self._is_foreground)
             case DecisionAction.DELIVER:
                 assert decision.objective_id is not None
                 conclude(
@@ -202,6 +211,7 @@ class CommitmentManager:
                 interrupted_by=goal_id,
                 reason=decision.rationale,
                 decision=decision,
+                pause=self._is_foreground(current) and _in_flight(session, current),
             )
         target = session.goal(goal_id)
         if target.state is GoalState.CANDIDATE:
@@ -220,6 +230,9 @@ class CommitmentManager:
         if target.state is not GoalState.ACTIVE:
             raise ValueError(f"cannot dispatch goal {goal_id}: it is {target.state}")
         return self._continue(session, goal_id)
+
+    def _is_foreground(self, goal: Goal) -> bool:
+        return self._foreground(goal.required_capability)
 
     def _continue(self, session: Session, goal_id: GoalId) -> Goal | None:
         """Keep the active goal; start another attempt once the last has finished."""
@@ -267,6 +280,18 @@ def _deliver_partially(session: Session, decision: Decision, proposals: Sequence
     )
 
 
+def _counted_attempts(session: Session, goal: Goal) -> int:
+    """Attempts that count against ``max_attempts``: all but those a pause stopped."""
+    paused = 0
+    for n in range(1, goal.attempts + 1):
+        for event in session.uow.outcomes_for(attempt_id(goal.id, n)):
+            outcome = event.outcome
+            if outcome is not None and outcome.is_final:
+                paused += outcome.status is OutcomeStatus.CANCELLED
+                break
+    return goal.attempts - paused
+
+
 def _in_flight(session: Session, goal: Goal) -> bool:
     """Whether the goal's latest attempt has yet to report a final outcome."""
     if goal.attempts == 0:
@@ -296,10 +321,24 @@ def _request(session: Session, decision: Decision, goal: Goal) -> DispatchReques
 
 
 def _set_aside(
-    session: Session, goal: Goal, *, interrupted_by: GoalId, reason: str, decision: Decision
+    session: Session,
+    goal: Goal,
+    *,
+    interrupted_by: GoalId,
+    reason: str,
+    decision: Decision,
+    pause: bool = False,
 ) -> None:
-    """A goal waiting on its own jobs is blocked on them; otherwise it is suspended."""
+    """Foreground work in progress is paused (its attempt stopped); a goal
+    waiting on its own jobs is blocked on them; otherwise it is suspended."""
     objective = session.objective(goal.objective_id)
+    if pause:
+        objective, moved = pause_work(
+            objective, goal, interrupted_by=interrupted_by, reason=reason, at=decision.decided_at
+        )
+        session.save_both(objective, moved)
+        session.stop_unfinished(goal, f"paused: interrupted by {interrupted_by}")
+        return
     if goal.outstanding_jobs:
         objective, moved = block(objective, goal)
     else:
@@ -309,10 +348,13 @@ def _set_aside(
     session.save_both(objective, moved)
 
 
-def _block_active_if_waiting_on_jobs(session: Session) -> None:
-    """Free the foreground while the active goal waits on its jobs."""
+def _block_active_if_waiting_on_jobs(session: Session, foreground: Callable[[Goal], bool]) -> None:
+    """Free the foreground while the active goal waits on its external jobs.
+
+    Foreground work is not waiting: the agent is doing it, so it stays Active.
+    """
     current = session.uow.snapshot().active_goal
-    if current is not None and current.outstanding_jobs:
+    if current is not None and current.outstanding_jobs and not foreground(current):
         objective, blocked = block(session.objective(current.objective_id), current)
         session.save_both(objective, blocked)
 

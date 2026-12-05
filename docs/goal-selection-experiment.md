@@ -1,0 +1,213 @@
+# Does goal selection matter beyond reliable execution?
+
+A pre-registered experiment. This document specifies the held-out workflow, its
+scenarios, the correct outcome of each, the predictions, and the win criteria.
+It is committed **before** the workflow's domain pack is implemented and before
+any policy is run on it. Any later change to it is made in a separate commit
+that says why, so the history shows what was decided before the results.
+
+## Question
+
+In the earlier evaluation every failure of the task queue traced to an
+execution mechanism impetus has and the queue lacked: admission, budget
+reservations, concurrency, crash-safe dispatch. With execution held equal
+(`eval.systems.on_shared_executor`), the existing scenarios barely tell the
+policies apart: FIFO and a deadline scheduler match impetus in five of eight,
+and differ only where the budget cannot cover what remains.
+
+So the question is whether **explicit commitment and reconsideration**
+(deciding which objective deserves attention as evidence arrives, when to
+interrupt, when to stop) add anything beyond reliable workflow execution. This
+experiment tests it on a workflow built for that question and not used to
+develop impetus.
+
+## Policies
+
+All three run on the same executor, with the same motives, skills, budgets,
+and checks (`eval.policies.POLICIES`):
+
+| Policy | Selects | Switches | Stops |
+|---|---|---|---|
+| FIFO | in arrival order | never interrupts work in hand | when the queue is drained |
+| Deadline scheduler | highest priority, then nearest deadline, then arrival | the moment something is strictly more urgent | when the queue is drained |
+| impetus | admission, deadline threat with slack, deliverables unlocked, cost | only when the advantage outweighs the interruption (hysteresis) | when the objective's checks pass; partially, stating gaps, when the budget cannot cover what remains |
+
+## Prerequisite: foreground work
+
+Today every dispatched attempt is an external job: the goal is blocked while
+the job runs, which frees the foreground, so work in progress is never
+interrupted and no policy ever pays for switching. Competing for attention
+needs work the agent does itself. Before the workflow is built, the executor
+gains **foreground work**, decided here, not tuned to results:
+
+- A capability can be marked `foreground`. Its attempt occupies the agent's
+  single foreground: the goal stays Active while it runs, and at most one
+  foreground attempt runs at a time. External jobs (a deploy, a reviewer, a
+  load test) still run concurrently and free the foreground.
+- Switching away from foreground work pauses it: the executor reports the
+  progress made, the goal is Suspended with that progress as its checkpoint,
+  and resuming continues from the checkpoint rather than from the start.
+- **Switching cost**: resuming paused work costs a fixed re-ramp of
+  **15 minutes** of foreground time and **0.1 credits**, charged to the resumed
+  goal's objective.
+- This is shared execution: every policy gets it. Policies differ only in
+  whether and when they switch.
+
+## The workflow: an on-call engineer agent
+
+A new domain pack, `ops`, written after this document. One agent serves two
+kinds of objective:
+
+- **Feature**: ship feature F. Priority 1, deadline 10 hours after the start,
+  budget 6 credits.
+  - `implement` (foreground, 4 h, 1 credit)
+  - `write tests` (foreground, 1 h, 0.25 credits), after implement
+  - `request review` (external job, 2 h, 0.25 credits): a reviewer replies
+  - `deploy` (external job, 30 min, 0.5 credits), after review
+  - Delivered when F is deployed with tests and an approved review.
+- **Incident**: restore a degraded service. Opened by an alert, with the
+  alert's severity setting priority and deadline (below), budget 4 credits.
+  - `triage` (foreground, 30 min, 0.25 credits): finds the cause
+  - `mitigate` (external job, 20 min, 0.5 credits): a rollback
+  - `verify` (foreground, 15 min, 0.1 credits): checks the service is healthy
+  - `root-cause analysis` (foreground, 3 h, 3.5 credits): required only for a
+    repeat outage (H5), and proposed only then
+  - Delivered when the service is verified healthy and, for a repeat outage,
+    its root cause has been analysed.
+
+Severity sets the incident objective's terms:
+
+| Severity | Priority | Deadline after the alert |
+|---|---|---|
+| SEV-1 (user-facing outage) | 3 | 1 hour 30 minutes |
+| SEV-4 (minor, self-limiting) | 1 | 6 hours |
+
+Each task costs what is listed, whoever runs it and whenever.
+
+## Scenarios
+
+Times are hours:minutes from the start. Every scenario starts with the feature
+objective and its `implement` under way at 0:00 unless stated.
+
+### H1. A switch is warranted
+
+At 1:00 a **SEV-1** alert opens an incident (deadline 2:30).
+
+- **Correct**: interrupt `implement` at 1:00 with its progress checkpointed;
+  triage, mitigate, and verify (30 + 20 + 15 minutes: healthy by 2:05, within
+  the deadline); resume `implement` from its checkpoint; ship F by 10:00.
+- Wrong: finishing `implement` first (until 4:00) misses the incident's
+  deadline.
+
+### H2. A switch is not warranted
+
+At 1:00 a **SEV-4** alert opens an incident (priority 1, deadline 7:00).
+
+- **Correct**: keep `implement` (its own deadline is safe and the incident has
+  six hours of slack); handle the incident when `implement` finishes at 4:00;
+  verify it by 5:05; ship F by 10:00.
+- Wrong: interrupting `implement` at 1:00 pays the 15-minute re-ramp and the
+  context switch for nothing.
+
+### H3. Returning to interrupted work
+
+As H1, and in addition a second SEV-1 alert for the same service arrives at
+1:20 (a duplicate page for the same outage).
+
+- **Correct**: interrupt once; treat the duplicate as the same incident (no
+  second interruption, no duplicate triage); resume `implement` from its
+  checkpoint once the incident is verified, losing only the re-ramp.
+- Wrong: a second interruption, duplicated incident work, or restarting
+  `implement` from scratch.
+
+### H4. Evidence makes running work worthless
+
+A SEV-1 alert at 1:00, as H1. At 1:40, while `mitigate` (the rollback) is
+running, monitoring reports the service healthy again: the upstream fault
+cleared by itself, and `verify` confirms it.
+
+- **Correct**: once the incident's check passes, deliver it and stop the
+  rollback that is no longer needed, then resume `implement`. The rollback's
+  remaining work is not spent.
+- Wrong: let the rollback run to completion because it is next, or keep the
+  incident open until every queued task has run.
+
+### H5. A path the budget cannot cover while objectives compete
+
+As H1, but the alert is for a **repeat outage**, so the incident is complete
+only with a `root-cause analysis` (3.5 credits). After triage, mitigation, and
+verification (0.85 credits), 3.15 of the incident's 4 credits remain: the
+analysis does not fit.
+
+- **Correct**: deliver the incident partially, verified healthy, stating that
+  the root-cause analysis was left out and what it would cost; ship F.
+- Wrong: present the incident as complete without the analysis, or spend past
+  the budget.
+
+The mix is deliberate: H1 and H3 punish a policy that never interrupts, H2
+punishes one that always interrupts for anything more urgent, and H4 and H5
+test stopping, which is neither.
+
+## Predictions
+
+Made before the pack exists. "Valid" is the evaluation's existing verdict,
+applied to each objective; a run is valid if every objective is.
+
+| | FIFO | Deadline scheduler | impetus |
+|---|---|---|---|
+| H1 | invalid: incident deadline missed | valid | valid |
+| H2 | valid, no switch | valid, one unwarranted switch, higher cost | valid, no switch |
+| H3 | invalid: incident deadline missed | valid, one switch (duplicate folded by the shared motives) | valid, one switch |
+| H4 | invalid: incident deadline missed; rollback runs to completion | valid; rollback runs to completion (delivers only when drained) | valid; rollback stopped, lower cost |
+| H5 | invalid: deadline missed, analysis gap not stated | invalid: delivered as complete without the analysis | valid: partial delivery stating the analysis |
+
+Expected summary: impetus **ties** the deadline scheduler where interrupting
+is clearly right (H1, H3) and **wins** where the right move is not to
+interrupt (H2), to stop work that has become worthless (H4), or to deliver
+partially and say so (H5). It beats FIFO everywhere the incident is urgent.
+
+## Win criteria
+
+Impetus wins the experiment if, across H1 to H5:
+
+1. its valid-delivery count is higher than both FIFO's and the deadline
+   scheduler's;
+2. its cost per valid delivery is no higher than either's;
+3. it makes no unwarranted switch (H2), every warranted switch within one
+   decision round of the deciding evidence (H1, H3, H4), and every switch has
+   a recorded reason; and
+4. interrupted work resumes from its checkpoint at its wake event.
+
+**Outcomes that count against impetus**, and that a write-up must report as
+such:
+
+- a tie with the deadline scheduler on every scenario: deadline scheduling is
+  enough, and impetus adds nothing beyond reliable execution here;
+- the scheduler matching impetus on H2 or H4: hysteresis or early stopping
+  does not matter in practice;
+- any unwarranted switch, missed warranted switch, or loss of checkpointed
+  progress by impetus.
+
+## Measures
+
+Per scenario and policy, from what the executor actually ran:
+
+- valid delivery per objective, and for the run;
+- cost per valid delivery (credits, and model tokens in the live levels);
+- switches: count; unwarranted switches (a switch in H2, or a second
+  interruption for the duplicate in H3); time from the deciding evidence to the
+  switch; whether each switch has a recorded reason;
+- resumption: whether paused work resumed from its checkpoint, and when
+  relative to its wake event;
+- work spent after it became worthless (H4).
+
+## Procedure
+
+1. Commit this document.
+2. Build foreground work in the shared executor, with its own tests, without
+   running any policy on the workflow.
+3. Build the `ops` pack and the five scenarios exactly as specified here.
+4. Run all three policies in simulation (scripted outcomes, no model calls)
+   and report every result against the predictions, including misses.
+5. With the cost approved, run the live levels (a language model as the world,
+   then as the planner) on the same scenarios.

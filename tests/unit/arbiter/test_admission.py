@@ -31,6 +31,22 @@ def test_gather_runnable_goals_and_fresh_proposals() -> None:
     assert "waiting to be woken" in waiting[0].reason
 
 
+def test_running_foreground_work_stays_the_active_candidate() -> None:
+    running = goal(
+        "doing",
+        GoalState.ACTIVE,
+        allowance=Allowance(goal_id=GoalId("doing"), amount=Usage(gpu_hours=1)),
+        outstanding_jobs=frozenset({JobId("j")}),
+    )
+    candidates, waiting = gather(snapshot(running), [], foreground=lambda g: True)
+    assert [c.subject for c in candidates] == [GoalId("doing")]
+    assert candidates[0].is_active
+    assert waiting == []
+    external, waiting = gather(snapshot(running), [])
+    assert external == []
+    assert "waiting on its running jobs" in waiting[0].reason
+
+
 def test_proposal_for_an_open_goal_is_folded_into_it() -> None:
     existing = goal("v", GoalState.READY, target_outcome="validate runs")
     again = proposal("Validate  runs", unlocks=frozenset({"report"}))

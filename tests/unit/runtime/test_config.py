@@ -35,6 +35,7 @@ kind = "instruction"
 description = "triage a failure"
 instructions = "read the logs, then classify"
 permissions = ["logs"]
+foreground = true
 
 [motives]
 enabled = ["resolve_blocker", "evidence_check"]
@@ -73,6 +74,7 @@ def test_reads_every_section(tmp_path: Path) -> None:
     assert validate.cost == Usage(gpu_hours=1, minutes=45)
     assert validate.kind is CapabilityKind.FUNCTION
     assert triage.kind is CapabilityKind.INSTRUCTION
+    assert (validate.foreground, triage.foreground) == (False, True)
     assert triage.permissions == {"logs"}
     assert config.motives.enabled == ("resolve_blocker", "evidence_check")
     assert config.motives.options == {"evidence_check": {"attributes": ["eval_split"]}}

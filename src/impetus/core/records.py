@@ -539,6 +539,9 @@ class Capability:
     permissions: frozenset[str] = frozenset()
     """Permissions the caller must hold."""
     preconditions: tuple[str, ...] = ()
+    foreground: bool = False
+    """Work the agent does itself, which holds its single foreground while it
+    runs, rather than an external job that frees it (a deploy, a reviewer)."""
 
     def __post_init__(self) -> None:
         _require_text("name", self.name)

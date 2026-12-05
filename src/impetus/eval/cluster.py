@@ -7,8 +7,8 @@ not from what a system believes it ran.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from impetus.core.budget import Usage
@@ -44,15 +44,43 @@ class Execution:
 
 
 class Cluster:
-    def __init__(self, clock: Clock, script: Script) -> None:
+    """The scripted cluster.
+
+    Paused foreground work resumes from where it stopped, plus a re-ramp of
+    ``resume_latency`` and ``resume_usage``. Each execution's usage is what its
+    job actually cost: part of it for a job that was stopped, what remained
+    (plus the re-ramp) for one that resumed paused work.
+    """
+
+    def __init__(
+        self,
+        clock: Clock,
+        script: Script,
+        *,
+        resume_latency: timedelta = timedelta(0),
+        resume_usage: Usage | None = None,
+    ) -> None:
         self._clock = clock
         self._script = script
-        self.executions: list[Execution] = []
-        self.executor = SimulatedExecutor(clock, self._spec, name="cluster")
+        self._started: list[Execution] = []
+        self.executor = SimulatedExecutor(
+            clock,
+            self._spec,
+            name="cluster",
+            resume_latency=resume_latency,
+            resume_usage=resume_usage,
+        )
+
+    @property
+    def executions(self) -> list[Execution]:
+        """Every job started, with what it actually cost."""
+        return [
+            replace(e, usage=self.executor.usage(e.attempt_id) or e.usage) for e in self._started
+        ]
 
     def _spec(self, goal: Goal, attempt_id: AttemptId) -> JobSpec:
         spec = self._script(goal.target_outcome)
-        self.executions.append(
+        self._started.append(
             Execution(attempt_id, goal.id, goal.target_outcome, self._clock.now(), spec.usage)
         )
         return spec

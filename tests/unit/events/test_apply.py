@@ -363,3 +363,49 @@ def test_uncharged_usage_is_noted(
     assert applied.result is not None
     assert note in applied.result.notes[0]
     assert store.snapshot().objective(OBJ).budget.spent == Usage()
+
+
+def paused(goal_id: str = "a", attempt: int = 1) -> Goal:
+    gid = GoalId(goal_id)
+    return goal(
+        goal_id,
+        GoalState.SUSPENDED,
+        allowance=held(gid),
+        wake_conditions=(WakeOnGoal(B),),
+        outstanding_jobs=frozenset({JOB}),
+        checkpoint=Checkpoint(
+            summary="paused, interrupted by b: an outage",
+            saved_at=NOW,
+            data={"interrupted_by": "b", "paused_attempt": attempt},
+        ),
+    )
+
+
+def stopped(progress: float, **overrides: Any) -> Callback:
+    found = evidence("stopped", data={"progress": progress})
+    return report(OutcomeStatus.CANCELLED, evidence=(found,), **overrides)
+
+
+def test_a_paused_attempt_records_how_far_the_work_got(
+    store: GoalStore, processor: EventProcessor
+) -> None:
+    seed(store, paused())
+    processor.ingest(stopped(0.25, usage=Usage(gpu_hours=1)))
+    goal_a = store.snapshot().goal(A)
+    assert goal_a.state is GoalState.SUSPENDED  # its own stop does not wake it
+    assert goal_a.checkpoint is not None
+    assert goal_a.checkpoint.data["progress"] == 0.25
+    assert goal_a.checkpoint.summary == (
+        "paused, interrupted by b: an outage; 25% of the work was done"
+    )
+    assert goal_a.outstanding_jobs == frozenset()
+
+
+def test_other_stops_leave_the_checkpoint_alone(
+    store: GoalStore, processor: EventProcessor
+) -> None:
+    seed(store, paused(attempt=2))  # the paused attempt is the second, not this one
+    processor.ingest(stopped(0.25))
+    checkpoint = store.snapshot().goal(A).checkpoint
+    assert checkpoint is not None
+    assert "progress" not in checkpoint.data

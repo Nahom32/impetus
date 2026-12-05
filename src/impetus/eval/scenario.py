@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from impetus.core.budget import Usage
 from impetus.core.ids import ObjectiveId
 from impetus.eval.cluster import Script
 from impetus.events.adapter import RawInput
@@ -47,6 +48,10 @@ class Scenario:
     """Stop here even if a system has not finished."""
     expected: str = ""
     """What a good run should end with, for the report."""
+    resume_latency: timedelta = timedelta(0)
+    """The re-ramp for resuming paused foreground work: extra time..."""
+    resume_usage: Usage = field(default_factory=Usage)
+    """...and extra cost, charged to the resumed work."""
     notes: tuple[str, ...] = field(default_factory=tuple)
 
     @property
