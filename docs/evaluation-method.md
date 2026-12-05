@@ -371,8 +371,11 @@ rather than skewing the results.
 # Record (live calls, costs money; reads ASI_API_KEY from .env)
 impetus eval --llm --record --env-file .env --model asicloud/minimax/minimax-m3 --repeat 3
 
-# Replay (free, deterministic); several --model flags compare providers
-impetus eval --llm --model asicloud/minimax/minimax-m3 --output docs/llm-evaluation.md
+# Replay (free, deterministic); several --model flags compare providers,
+# and --judge holds the judge constant across them
+impetus eval --llm --repeat 3 --model asicloud/minimax/minimax-m3 \
+    --model gemini/gemini-3.8-flash --judge asicloud/minimax/minimax-m3 \
+    --output docs/llm-evaluation.md
 ```
 
 The report goes to `docs/llm-evaluation.md`, and every run to
