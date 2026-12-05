@@ -8,48 +8,48 @@ executor; scripted outcomes, no model calls. A run is valid if both objectives a
 
 | | lookahead | strict | as run (less slack) | deadline scheduler | fifo |
 |---|---|---|---|---|---|
-| C1 | **invalid**: motion_b expired, 2 switch(es) | **invalid**: filing delivered, checks fail, motion_a expired, motion_b expired, 0 switch(es) | valid, 3 switch(es) | **invalid**: motion_b delivered, checks fail, 1 switch(es) | **invalid**: motion_a expired, motion_b expired, 0 switch(es) |
+| C1 | **invalid**: motion_b expired, 1 switch(es) | **invalid**: motion_a expired, motion_b expired, 0 switch(es) | valid, 1 switch(es) | valid, 1 switch(es) | **invalid**: motion_a expired, motion_b expired, 0 switch(es) |
 | C2 | **invalid**: letter expired, 1 switch(es) | valid, 1 switch(es) | valid, 1 switch(es) | valid, 1 switch(es) | **invalid**: letter expired, 0 switch(es) |
-| C3 | valid, 1 switch(es) | valid, 1 switch(es) | valid, 2 switch(es) | valid, 2 switch(es) | **invalid**: motion expired, 0 switch(es) |
-| C4 | valid, 2 switch(es) | **invalid**: motion expired, 1 switch(es) | valid, 2 switch(es) | valid, 2 switch(es) | **invalid**: motion expired, 0 switch(es) |
-| C5 | valid, 2 switch(es) | **invalid**: motion expired, 0 switch(es) | valid, 2 switch(es) | valid, 2 switch(es) | **invalid**: motion expired, 0 switch(es) |
+| C3 | valid, 0 switch(es) | valid, 0 switch(es) | valid, 1 switch(es) | valid, 1 switch(es) | valid, 0 switch(es) |
+| C4 | valid, 1 switch(es) | **invalid**: motion expired, 1 switch(es) | valid, 1 switch(es) | valid, 1 switch(es) | **invalid**: motion expired, 0 switch(es) |
+| C5 | valid, 1 switch(es) | **invalid**: motion expired, 0 switch(es) | valid, 1 switch(es) | valid, 1 switch(es) | **invalid**: motion expired, 0 switch(es) |
 
 ## Totals
 
 | Policy | Valid runs | Credits | Credits per valid run | Switches | Unwarranted switches | Warranted switches in time |
 |---|---|---|---|---|---|---|
-| lookahead | 3 of 5 | 16.91 | 5.64 | 8 | 1 | 3 of 4 |
-| strict | 2 of 5 | 13.52 | 6.76 | 3 | 1 | 1 of 4 |
-| as run (less slack) | 5 of 5 | 17.03 | 3.41 | 10 | 2 | 4 of 4 |
-| deadline scheduler | 4 of 5 | 16.60 | 4.15 | 8 | 2 | 4 of 4 |
-| fifo | 0 of 5 | 13.72 | n/a (none valid) | 0 | 0 | 0 of 4 |
+| lookahead | 3 of 5 | 16.67 | 5.56 | 4 | 0 | 3 of 4 |
+| strict | 2 of 5 | 14.92 | 7.46 | 2 | 0 | 1 of 4 |
+| as run (less slack) | 5 of 5 | 16.90 | 3.38 | 5 | 1 | 4 of 4 |
+| deadline scheduler | 5 of 5 | 16.80 | 3.36 | 5 | 1 | 4 of 4 |
+| fifo | 1 of 5 | 14.16 | 14.16 | 0 | 0 | 0 of 4 |
 
 ## Per run
 
 | Scenario | Policy | Credits | Switches | Unwarranted | First switch | Warranted switch in time | Resumed from checkpoint |
 |---|---|---|---|---|---|---|---|
-| C1 | lookahead | 4.00 | 2 | 0 | 1:15 | **no** | yes |
-| C1 | strict | 1.36 | 0 | 0 | - | **no** | - |
-| C1 | as run (less slack) | 4.13 | 3 | 0 | 1:00 | yes | yes |
-| C1 | deadline scheduler | 3.70 | 1 | 0 | 1:00 | yes | yes |
+| C1 | lookahead | 3.97 | 1 | 0 | 1:15 | **no** | yes |
+| C1 | strict | 2.86 | 0 | 0 | - | **no** | - |
+| C1 | as run (less slack) | 4.10 | 1 | 0 | 1:00 | yes | yes |
+| C1 | deadline scheduler | 4.00 | 1 | 0 | 1:00 | yes | yes |
 | C1 | fifo | 2.86 | 0 | 0 | - | **no** | - |
 | C2 | lookahead | 2.90 | 1 | 0 | 1:25 | yes | yes |
 | C2 | strict | 2.90 | 1 | 0 | 1:00 | yes | yes |
 | C2 | as run (less slack) | 2.90 | 1 | 0 | 1:00 | yes | yes |
 | C2 | deadline scheduler | 2.90 | 1 | 0 | 1:00 | yes | yes |
 | C2 | fifo | 2.50 | 0 | 0 | - | **no** | - |
-| C3 | lookahead | 3.30 | 1 | 1 | 5:15 | - | yes |
-| C3 | strict | 3.30 | 1 | 1 | 5:30 | - | yes |
-| C3 | as run (less slack) | 3.33 | 2 | 2 | 1:00 | - | yes |
-| C3 | deadline scheduler | 3.33 | 2 | 2 | 1:00 | - | yes |
-| C3 | fifo | 2.97 | 0 | 0 | - | - | - |
-| C4 | lookahead | 3.33 | 2 | 0 | 1:00 | yes | yes |
+| C3 | lookahead | 3.20 | 0 | 0 | - | - | - |
+| C3 | strict | 3.20 | 0 | 0 | - | - | - |
+| C3 | as run (less slack) | 3.30 | 1 | 1 | 1:00 | - | yes |
+| C3 | deadline scheduler | 3.30 | 1 | 1 | 1:00 | - | yes |
+| C3 | fifo | 3.20 | 0 | 0 | - | - | - |
+| C4 | lookahead | 3.30 | 1 | 0 | 1:00 | yes | yes |
 | C4 | strict | 2.87 | 1 | 0 | 2:30 | **no** | yes |
-| C4 | as run (less slack) | 3.33 | 2 | 0 | 1:00 | yes | yes |
-| C4 | deadline scheduler | 3.33 | 2 | 0 | 1:00 | yes | yes |
+| C4 | as run (less slack) | 3.30 | 1 | 0 | 1:00 | yes | yes |
+| C4 | deadline scheduler | 3.30 | 1 | 0 | 1:00 | yes | yes |
 | C4 | fifo | 2.50 | 0 | 0 | - | **no** | - |
-| C5 | lookahead | 3.38 | 2 | 0 | 2:15 | yes | yes |
+| C5 | lookahead | 3.30 | 1 | 0 | 2:15 | yes | yes |
 | C5 | strict | 3.10 | 0 | 0 | - | **no** | - |
-| C5 | as run (less slack) | 3.33 | 2 | 0 | 1:00 | yes | yes |
-| C5 | deadline scheduler | 3.33 | 2 | 0 | 1:00 | yes | yes |
-| C5 | fifo | 2.90 | 0 | 0 | - | **no** | - |
+| C5 | as run (less slack) | 3.30 | 1 | 0 | 1:00 | yes | yes |
+| C5 | deadline scheduler | 3.30 | 1 | 0 | 1:00 | yes | yes |
+| C5 | fifo | 3.10 | 0 | 0 | - | **no** | - |
