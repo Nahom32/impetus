@@ -26,16 +26,6 @@ from typing import Any
 
 from impetus.core.budget import Usage
 from impetus.core.ids import ObjectiveId
-from impetus.domains.ops.settings import (
-    DEPLOY,
-    IMPLEMENT,
-    MITIGATE,
-    REVIEW,
-    ROOT_CAUSE,
-    TESTS,
-    TRIAGE,
-    VERIFY,
-)
 from impetus.eval.cluster import Script
 from impetus.eval.scenario import START, Input, Scenario
 from impetus.events.adapter import RawInput
@@ -52,6 +42,16 @@ SEVERITY = {
 }
 """Severity: the incident objective's priority, and its deadline after the alert."""
 
+# The pack's outcome names, repeated rather than imported: nothing reachable
+# from the runtime may depend on a domain pack (a test checks they match).
+IMPLEMENT = "implement the feature"
+TESTS = "write tests for the feature"
+REVIEW = "request a review of the feature"
+DEPLOY = "deploy the feature"
+TRIAGE = "triage the alert"
+MITIGATE = "mitigate the outage"
+VERIFY = "verify the service is healthy"
+ROOT_CAUSE = "analyse the root cause"
 NEEDED = frozenset({IMPLEMENT, TESTS, REVIEW, DEPLOY, TRIAGE, MITIGATE, VERIFY})
 """The work every scenario needs; anything else run is unnecessary."""
 

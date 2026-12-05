@@ -117,6 +117,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     evaluate.add_argument("--env-file", type=Path, help="read API keys from this file first")
     evaluate.add_argument(
+        "--goal-selection",
+        action="store_true",
+        help="run the goal-selection experiment: three policies on the held-out scenarios"
+        " (no model calls)",
+    )
+    evaluate.add_argument(
         "--plots",
         type=Path,
         metavar="DIR",
@@ -327,6 +333,17 @@ def _eval_llm(args: argparse.Namespace) -> int:
 def _eval(args: argparse.Namespace) -> int:
     if args.plots is not None:
         return _plots(args)
+    if args.goal_selection:
+        from impetus.eval import goal_selection  # only when evaluating
+
+        text = goal_selection.render(goal_selection.evaluate())
+        if args.output is None:
+            print(text)
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(text)
+            print(f"wrote {args.output}")
+        return 0
     if args.llm:
         return _eval_llm(args)
     from impetus.eval.report import evaluate, render  # only when evaluating
