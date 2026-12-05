@@ -369,3 +369,51 @@ MiniMax's failures, which is why its Level 3 results fell after the fix); and
 the experiment's recordings shared the main evaluation's cassettes, where
 re-recording that evaluation in full would have deleted them. They now live in
 `eval/cassettes/goal-selection/`.
+
+## Declared variant: switching only on a threatened deadline
+
+Declared after Run 2 and the live runs, before it is built or run. Run 2
+found one unwarranted switch by impetus, in H2: writing the feature's tests
+was paused at 4:50 to verify the SEV-4 incident, because the incident's
+verification had less slack (due 7:00) than the tests (due 10:00), and
+impetus's switching rule lets a challenger interrupt on the deadline tier
+whenever it ranks higher there, threatened or not. This is a post-hoc change
+motivated by that result, so it is tested as a separate, declared policy;
+Run 2 and the live results stand as reported.
+
+**The rule.** *impetus (strict switching)* is impetus with one change: a
+challenger that leads only on the deadline tier interrupts the active goal
+only if the challenger's own deadline is threatened (it can finish in time
+only if started soon, or cannot finish in time at all). Having less slack
+than the active goal, while neither deadline is in danger, is no longer
+enough. Every other tier, the ranking, admission, and stopping are
+unchanged; in particular a higher-priority challenger (a SEV-1 incident)
+still interrupts at once.
+
+**Predictions.** On the same executor and scenarios, in simulation:
+
+| | impetus (strict switching) |
+|---|---|
+| H1 | as impetus: valid, switch at the alert (priority tier) |
+| H2 | valid, **no switch**; one re-ramp (0.1 credits) cheaper than impetus |
+| H3 | as impetus: valid, two switches, both on the priority tier |
+| H4 | as impetus: valid, rollback stopped |
+| H5 | as impetus: valid, partial delivery stating the analysis |
+
+So: valid in 5 of 5; no unwarranted switch; credits per valid run no higher
+than impetus's 2.91; paused work resumes from its checkpoint. If so, the
+variant meets all four win criteria where impetus met three.
+
+**What counts against it**: any scenario that becomes invalid, a missed
+warranted switch (an incident expiring because the rule held back an
+interruption), or a changed outcome in H1, H3, H4, or H5.
+
+**Further check.** Because a stricter rule could hold back a switch the
+earlier evaluation relied on, the variant is also run on the eight scenarios
+of `docs/evaluation.md` (impetus's own executor, scripted outcomes), and any
+change there is reported.
+
+**Live levels.** The variant is replayed at Levels 2 and 3 against the
+recorded replies. Where its runs need replies that were not recorded, no
+live calls are made without separate approval of their cost; those runs are
+reported as not run.
