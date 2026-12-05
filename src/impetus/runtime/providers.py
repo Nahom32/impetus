@@ -290,6 +290,21 @@ def _name(value: object) -> str:
     return str(getattr(value, "value", value) or "")
 
 
+GEMINI_HTTP_OPTIONS: Mapping[str, Any] = {"timeout": 180_000, "retry_options": {"attempts": 4}}
+"""What a Gemini client uses unless its options give ``http_options``: a request
+that has not answered in three minutes is abandoned, and timeouts, dropped
+connections, and rate limiting are retried (four attempts, with backoff). The
+SDK's own default is no timeout and no retries, so one stalled request could
+block a run indefinitely."""
+
+
+def _gemini_client(api_key_env: str | None, options: Mapping[str, Any]) -> Any:
+    genai = _sdk("google.genai", "gemini")
+    return genai.Client(
+        **({"http_options": dict(GEMINI_HTTP_OPTIONS)} | _api_key(api_key_env) | dict(options))
+    )
+
+
 class GeminiModelClient:
     """A ``ModelClient`` for Gemini through ``client.models.generate_content``.
 
@@ -304,9 +319,7 @@ class GeminiModelClient:
         self.model = settings.model
         self._settings = settings
         if client is None:
-            genai = _sdk("google.genai", "gemini")
-            options = _api_key(settings.api_key_env) | dict(settings.options)
-            client = genai.Client(**options)
+            client = _gemini_client(settings.api_key_env, settings.options)
         self._client = client
         self._types = types if types is not None else _sdk("google.genai.types", "gemini")
 
@@ -359,8 +372,7 @@ class GeminiEmbedder:
         client_options = t.table("options").raw
         t.done()
         if client is None:
-            genai = _sdk("google.genai", "gemini")
-            client = genai.Client(**(_api_key(env) | client_options))
+            client = _gemini_client(env, client_options)
         self._client = client
         self._types = types if types is not None else _sdk("google.genai.types", "gemini")
 

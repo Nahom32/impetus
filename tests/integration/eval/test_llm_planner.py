@@ -207,6 +207,9 @@ def test_the_judge_is_shown_what_the_jobs_found() -> None:
     )
     [prompt] = prompts
     assert "'eval_split': 'split-2'" in prompt  # run B's result, not only its name
+    # the budget, so a stated budget limit can be checked rather than guessed at
+    assert "Budget: 10 gpu_hours in all; " in prompt
+    assert "rerun_explainer costs 3 gpu_hours" in prompt
 
 
 def test_a_reply_missing_its_opening_brace_is_repaired() -> None:
