@@ -72,6 +72,7 @@ class SkillConfig:
     permissions: frozenset[str] = frozenset()
     instructions: str = ""
     parameters: Mapping[str, Any] | None = None
+    foreground: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +190,7 @@ def _skill(t: "Table") -> SkillConfig:
         permissions=frozenset(t.texts("permissions")),
         instructions=t.text("instructions", ""),
         parameters=t.table("parameters").raw if "parameters" in t.raw else None,
+        foreground=t.flag("foreground", False),
     )
     t.done(allow={"parameters"})
     return made

@@ -1,6 +1,6 @@
 """The work the arbiter chooses between: open goals and fresh proposals."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from impetus.core.budget import Usage
@@ -73,13 +73,17 @@ class Waiting:
 
 
 def gather(
-    snapshot: Snapshot, proposals: Sequence[Proposal]
+    snapshot: Snapshot,
+    proposals: Sequence[Proposal],
+    *,
+    foreground: Callable[[Goal], bool] = lambda goal: False,
 ) -> tuple[list[Candidate], list[Waiting]]:
     """Runnable goals plus new proposals, and the open goals that must wait.
 
     An Active goal with jobs running is waiting on an external event, so it is
     listed as waiting: other work can run meanwhile, and the commitment manager
-    blocks it on its jobs.
+    blocks it on its jobs. Foreground work is the exception: the agent is doing
+    it, so it stays the active candidate, and replacing it means interrupting it.
 
     Concluded objectives take no more work, so their goals and proposals are
     left out entirely.
@@ -98,7 +102,7 @@ def gather(
     for goal in sorted(snapshot.open_goals(), key=lambda g: g.id):
         if snapshot.objective(goal.objective_id).concluded:
             continue
-        if goal.state is GoalState.ACTIVE and goal.outstanding_jobs:
+        if goal.state is GoalState.ACTIVE and goal.outstanding_jobs and not foreground(goal):
             jobs = ", ".join(sorted(goal.outstanding_jobs))
             waiting.append(Waiting(goal, f"active; waiting on its running jobs ({jobs})"))
         elif goal.state in RUNNABLE:

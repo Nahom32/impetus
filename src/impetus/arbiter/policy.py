@@ -42,6 +42,7 @@ from impetus.core.records import (
     Decision,
     DecisionAction,
     Event,
+    Goal,
     Proposal,
 )
 from impetus.core.snapshot import Snapshot
@@ -91,7 +92,9 @@ class RuleArbiter:
         capabilities: CapabilityRegistry,
     ) -> Decision:
         now = snapshot.taken_at
-        candidates, waiting = gather(snapshot, proposals)
+        candidates, waiting = gather(
+            snapshot, proposals, foreground=lambda goal: _foreground(capabilities, goal)
+        )
         assessed = []
         for candidate in candidates:
             verdict = admit(candidate, snapshot, capabilities, now)
@@ -205,6 +208,11 @@ def _describe(chosen: Assessed) -> str:
     if chosen.urgency.threat is not Threat.NONE:
         return f"{text}: it {chosen.urgency.consequence}"
     return f"{text}: the highest-ranked admitted work"
+
+
+def _foreground(capabilities: CapabilityRegistry, goal: Goal) -> bool:
+    capability = capabilities.get(goal.required_capability)
+    return capability is not None and capability.foreground
 
 
 def _stopped(stop: Stop) -> _Choice:

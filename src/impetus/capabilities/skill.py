@@ -68,6 +68,10 @@ class Skill:
     """JSON Schema of a function skill's arguments."""
     instructions: str = ""
     """The workflow an instruction skill's planner follows."""
+    foreground: bool = False
+    """Work the agent does itself: it holds the agent's single foreground while
+    it runs, and switching away pauses it. Otherwise the work is an external job
+    that frees the foreground while it runs."""
 
     def __post_init__(self) -> None:
         if not _NAME.match(self.name):
@@ -92,6 +96,7 @@ class Skill:
             estimated_cost=self.estimated_cost,
             permissions=self.permissions,
             preconditions=tuple(p.description for p in self.preconditions),
+            foreground=self.foreground,
         )
 
     def estimate(self, context: SkillContext) -> Usage:

@@ -115,6 +115,7 @@ def build(
             completion=domain.completion if domain else None,
             max_attempts=config.max_attempts,
             new_goal_id=new_goal_id or ids.new_goal_id,
+            foreground=_foreground(capabilities),
         ),
         executor=executor,
         interpreters=semantics.interpreters,
@@ -186,6 +187,16 @@ class _Providers:
         return self._embedder
 
 
+def _foreground(capabilities: SkillRegistry) -> Callable[[str], bool]:
+    """Whether a capability is foreground work, as the commitment manager asks."""
+
+    def foreground(name: str) -> bool:
+        capability = capabilities.get(name)
+        return capability is not None and capability.foreground
+
+    return foreground
+
+
 def _skill(config: SkillConfig) -> Skill:
     parameters = config.parameters
     if parameters is None:
@@ -199,6 +210,7 @@ def _skill(config: SkillConfig) -> Skill:
             permissions=config.permissions,
             instructions=config.instructions,
             parameters=parameters,
+            foreground=config.foreground,
         )
     except ValueError as exc:
         raise ConfigError(f"skill {config.name}: {exc}") from None

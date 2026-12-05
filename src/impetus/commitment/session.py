@@ -55,11 +55,15 @@ class Session:
         objective, finished = release_if_idle(self.objective(goal.objective_id), finished)
         saved = self.save_both(objective, finished)
         if state is GoalState.CLOSED:
-            self._cancel_unfinished(goal, reason, note)
+            why = f"goal {goal.id} closed ({reason})" + (f": {note}" if note else "")
+            self.stop_unfinished(goal, why)
         return saved
 
-    def _cancel_unfinished(self, goal: Goal, reason: ClosureReason | None, note: str) -> None:
-        why = f"goal {goal.id} closed ({reason})" + (f": {note}" if note else "")
+    def stop_unfinished(self, goal: Goal, why: str) -> None:
+        """Ask the executor to stop the goal's attempts that have not finished.
+
+        The requests commit with the session's transitions and are sent after.
+        """
         at = self.uow.snapshot().taken_at
         for n in range(1, goal.attempts + 1):
             attempt = attempt_id(goal.id, n)
