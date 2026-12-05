@@ -18,7 +18,16 @@ from impetus.core.records import (
     EventKind,
     Provenance,
 )
-from impetus.eval.policies import FIFO, ArrivalOrder, NeverInterrupt, WhenDrained, arrival
+from impetus.eval.policies import (
+    DEADLINE_SCHEDULER,
+    FIFO,
+    ArrivalOrder,
+    DeadlineOrder,
+    NeverInterrupt,
+    PreemptOnUrgency,
+    WhenDrained,
+    arrival,
+)
 from tests.factories import NOW, OBJ, evidence, goal, objective, proposal, snapshot
 
 TRIGGER = Event(
@@ -100,3 +109,39 @@ def test_the_fifo_policy_bundles_its_parts() -> None:
     assert isinstance(FIFO.ranker, ArrivalOrder)
     assert isinstance(FIFO.switching, NeverInterrupt)
     assert isinstance(FIFO.stopping, WhenDrained)
+
+
+# ------------------------------------------------------- deadline scheduler
+
+
+def test_the_scheduler_ranks_priority_then_deadline_then_arrival() -> None:
+    soon = NOW + timedelta(hours=1)
+    later = NOW + timedelta(hours=5)
+    important = work("important", 30, priority=3)
+    due_soon = work("due soon", 20, deadline=soon)
+    due_later = work("due later", 0, deadline=later)
+    no_deadline_old = work("old", 0)
+    no_deadline_new = work("new", 10)
+    ranked = DeadlineOrder().rank(
+        [no_deadline_new, due_later, no_deadline_old, important, due_soon]
+    )
+    assert ranked == [important, due_soon, due_later, no_deadline_old, no_deadline_new]
+    order = DeadlineOrder()
+    assert order.explain(important, due_soon) == "priority 1 is below 3 for 'important'"
+    assert order.explain(due_soon, due_later).startswith("'due soon' is due sooner")
+    assert order.explain(no_deadline_old, no_deadline_new) == "queued after 'old'"
+
+
+def test_the_scheduler_preempts_only_for_something_more_urgent() -> None:
+    active = work("a", 0)
+    assert PreemptOnUrgency().decide(active, work("b", 5, priority=2)).switch
+    assert PreemptOnUrgency().decide(active, work("c", 5, deadline=NOW)).switch
+    older = PreemptOnUrgency().decide(work("a", 10), work("older", 0))
+    assert not older.switch
+    assert older.reason == "keeping 'a': 'older' is no more urgent"
+
+
+def test_the_scheduler_policy_bundles_its_parts() -> None:
+    assert isinstance(DEADLINE_SCHEDULER.ranker, DeadlineOrder)
+    assert isinstance(DEADLINE_SCHEDULER.switching, PreemptOnUrgency)
+    assert isinstance(DEADLINE_SCHEDULER.stopping, WhenDrained)

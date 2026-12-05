@@ -9,6 +9,12 @@ when they stop.
 - **FIFO**: work in the order it arrived, never interrupt the goal in hand, and
   deliver an objective once the queue is drained. This is the persistent task
   queue's policy, on the shared executor.
+- **Deadline scheduler**: work on the objective with the highest priority, then
+  the nearest deadline, and preempt the goal in hand the moment something is
+  strictly better on either; deliver once the queue is drained. It sees the same
+  motives and evidence as impetus, so it is the strongest simple competitor:
+  it reacts to every change in priority or deadline, with no notion of the cost
+  of switching, of deferring work, or of a partial delivery.
 """
 
 from collections.abc import Sequence
@@ -95,3 +101,45 @@ class WhenDrained:
 
 
 FIFO = Selection(ranker=ArrivalOrder(), switching=NeverInterrupt(), stopping=WhenDrained())
+
+
+def _urgency_key(assessed: Assessed) -> tuple[int, datetime]:
+    """Higher priority first, then the nearer deadline; no deadline sorts last."""
+    objective = assessed.candidate.objective
+    return (-objective.priority, objective.deadline or LATEST)
+
+
+class DeadlineOrder:
+    """Highest objective priority first, then the nearest deadline, then arrival."""
+
+    def rank(self, assessed: Sequence[Assessed]) -> list[Assessed]:
+        return sorted(assessed, key=lambda a: (_urgency_key(a), _arrival_key(a)))
+
+    def explain(self, better: Assessed, worse: Assessed) -> str:
+        b, w = better.candidate.objective, worse.candidate.objective
+        if b.priority != w.priority:
+            return f"priority {w.priority} is below {b.priority} for {better.candidate.outcome!r}"
+        if _urgency_key(better) != _urgency_key(worse):
+            due = b.deadline.isoformat() if b.deadline else "none"
+            return f"{better.candidate.outcome!r} is due sooner ({due})"
+        return f"queued after {better.candidate.outcome!r}"
+
+
+class PreemptOnUrgency:
+    """Switch the moment a challenger is strictly better on priority or deadline.
+
+    Arrival order alone never interrupts: work that is merely older waits.
+    """
+
+    def decide(self, active: Assessed, challenger: Assessed) -> Switch:
+        name, other = active.candidate.outcome, challenger.candidate.outcome
+        if _urgency_key(challenger) < _urgency_key(active):
+            return Switch(
+                True, f"preempting {name!r}: {other!r} has a higher priority or a nearer deadline"
+            )
+        return Switch(False, f"keeping {name!r}: {other!r} is no more urgent")
+
+
+DEADLINE_SCHEDULER = Selection(
+    ranker=DeadlineOrder(), switching=PreemptOnUrgency(), stopping=WhenDrained()
+)
