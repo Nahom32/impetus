@@ -88,8 +88,25 @@ def test_fifo_delivers_whatever_was_done_once_drained() -> None:
     done = goal("a", GoalState.SATISFIED)
     stop = WhenDrained().idle(TRIGGER, snapshot(done), [], [])
     assert (stop.action, stop.objective_id) == (DecisionAction.DELIVER, OBJ)
-    # no delivery check and no partial delivery: it never delivers early
-    assert WhenDrained().ready(TRIGGER, snapshot(done), None, [], []) is None
+
+
+def test_fifo_delivers_an_objective_once_its_own_work_is_drained() -> None:
+    other = ObjectiveId("obj_b")
+    busy_elsewhere = snapshot(
+        goal("a", GoalState.SATISFIED),
+        goal("b", GoalState.BLOCKED, objective_id=other, outstanding_jobs=frozenset({JobId("j")})),
+        objectives=(objective(), objective(id=other)),
+    )
+    stop = WhenDrained().ready(TRIGGER, busy_elsewhere, None, [], [])
+    assert stop is not None
+    assert (stop.action, stop.objective_id) == (DecisionAction.DELIVER, OBJ)
+    # its own work still to run holds it open, whatever its checks say
+    queued = work("validate", 0)
+    mine = queued.candidate.objective
+    still = snapshot(goal("a", GoalState.SATISFIED, objective_id=mine.id), objectives=(mine,))
+    assert WhenDrained().ready(TRIGGER, still, None, [queued], []) is None
+    running = goal("a", GoalState.BLOCKED, outstanding_jobs=frozenset({JobId("j")}))
+    assert WhenDrained().ready(TRIGGER, snapshot(running), None, [], []) is None
 
 
 def test_fifo_delivers_each_objective_in_turn_and_waits_with_nothing_queued() -> None:

@@ -25,7 +25,7 @@ from pathlib import Path
 
 from impetus.arbiter.candidates import Candidate, Waiting
 from impetus.arbiter.ranking import Assessed
-from impetus.arbiter.selection import Selection, Stop
+from impetus.arbiter.selection import Selection, Stop, has_work
 from impetus.arbiter.switching import Switch
 from impetus.core.clock import ManualClock
 from impetus.core.protocols import DeliveryCheck
@@ -72,12 +72,13 @@ class NeverInterrupt:
 
 
 class WhenDrained:
-    """Deliver once nothing is left to run or wait for.
+    """Deliver each objective once its own work is drained.
 
-    There is no delivery check and no partial delivery: whatever was done is
-    delivered when the queue is drained. Work the budget cannot cover, or that
-    needs an approval the agent lacks, is skipped by the shared admission and
-    so never holds the queue open.
+    An objective is drained when none of its work can run, is running, or waits
+    to be woken; other objectives' work does not hold it open. There is no
+    delivery check and no partial delivery: whatever was done is delivered.
+    Work the budget cannot cover, or that needs an approval the agent lacks, is
+    skipped by the shared admission and so never holds an objective open.
     """
 
     def ready(
@@ -88,6 +89,17 @@ class WhenDrained:
         assessed: Sequence[Assessed],
         waiting: Sequence[Waiting],
     ) -> Stop | None:
+        for objective in sorted(snapshot.objectives.values(), key=lambda o: o.id):
+            if (
+                not objective.concluded
+                and snapshot.goals_for(objective.id)
+                and not has_work(objective.id, snapshot, assessed, waiting)
+            ):
+                return Stop(
+                    DecisionAction.DELIVER,
+                    f"{objective.id}'s work is drained; delivering it",
+                    objective.id,
+                )
         return None
 
     def idle(
