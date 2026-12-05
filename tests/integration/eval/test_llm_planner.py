@@ -330,3 +330,43 @@ def test_a_stopped_task_is_resumed_from_where_it_stopped() -> None:
     [done] = [r for r in executor.reports() if r.outcome.is_final]
     assert done.outcome.status.value == "succeeded"
     assert done.outcome.usage["credits"] == 0.85  # 0.75 remaining + 0.1 re-ramp
+
+
+def test_time_on_another_tool_is_not_progress_on_this_one() -> None:
+    from impetus.eval.llm.planner import Tool
+
+    tools = [
+        Tool("implement", "write the code", timedelta(hours=4), Usage(credits=1), lambda a: {}),
+        Tool("check_health", "look", timedelta(hours=1), Usage(credits=0.1), lambda a: {}),
+    ]
+
+    def wanders(prompt: str) -> str:
+        if "Result of implement" in prompt:
+            return json.dumps({"finish": {"succeeded": True, "summary": "done", "data": {}}})
+        if "Result of check_health" in prompt or "Resuming" in prompt:
+            return json.dumps({"tool": "implement", "args": {}})
+        return json.dumps({"tool": "check_health", "args": {}})
+
+    clock = ManualClock(NOW)
+    host = PlannerHost(FakeModelClient(reply=wanders), clock, tools)
+    executor = HostExecutor(host)
+    goal = Goal(
+        id=GoalId("g"),
+        objective_id=ObjectiveId("obj"),
+        target_outcome="implement the feature",
+        success_check="written",
+        required_capability="implement",
+        estimated_cost=Usage(credits=2),
+    )
+    allowance = Allowance(goal_id=goal.id, amount=Usage(credits=2))
+    executor.dispatch(goal, allowance, attempt_id(goal.id, 1))
+    executor.reports()
+    clock.advance(timedelta(hours=2))  # an hour of checking, then an hour of implementing
+    host.cancel(attempt_id(goal.id, 1), "paused")
+    [stopped] = executor.reports()
+    assert dict(stopped.outcome.evidence[0].data) == {"progress": 0.25}  # of implement only
+    assert stopped.outcome.usage["credits"] == 0.1 + 0.25
+
+    executor.dispatch(goal, allowance, attempt_id(goal.id, 2))
+    executor.reports()
+    assert host.next_finish() == NOW + timedelta(hours=5)  # the three remaining hours

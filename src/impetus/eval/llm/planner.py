@@ -14,10 +14,12 @@ its tools would have, and its cost is what its tools (and the model) used. The
 host keeps each task within its allowance, as an execution adapter must: a tool
 call that would exceed what is left is refused, and the agent is told why.
 
-A task stopped partway (paused foreground work) reports the share of its tool
-work done; the model tokens it used stay spent. The goal's next task keeps that
-work: its tools take, and cost, only what remains, plus a re-ramp
-(``resume_latency``, ``resume_usage``), as the simulated executor's jobs do.
+A task stopped partway (paused foreground work) reports how far its tool
+calls got; the model tokens it used stay spent. Progress belongs to each tool:
+the goal's next task continues a tool only when it calls that tool again,
+which then takes and costs only what remains, and its first tool call carries a
+re-ramp (``resume_latency``, ``resume_usage``), as the simulated executor's
+jobs do. Time spent on other tools is not progress on this one.
 
 ``Workshop`` puts the host behind the same interface as the scripted cluster,
 recording every job and tool call, so the evaluation's systems, crashes, and
@@ -82,8 +84,11 @@ class _Job:
     """The tokens the agent's replies used, spent whether or not the task finishes."""
     tools_used: Usage = field(default_factory=Usage)
     """What the task's tools cost in all (scaled to what remained, if resumed)."""
-    done_before: float = 0.0
-    """The share of the goal's tool work already done when this task started."""
+    segments: list[tuple[str, float, timedelta, Usage]] = field(default_factory=list)
+    """Each tool call in order: the tool, how far it had got before, and how long
+    and how much this call takes (a re-ramp included in the first)."""
+    carried: dict[str, float] = field(default_factory=dict)
+    """Progress on tools this task did not call, kept for the next one."""
 
 
 class PlannerHost:
@@ -103,7 +108,7 @@ class PlannerHost:
         self._tools = {t.name: t for t in tools}
         self._resume_latency = resume_latency
         self._resume_usage = resume_usage or Usage()
-        self._progress: dict[GoalId, float] = {}
+        self._progress: dict[GoalId, dict[str, float]] = {}
         self.stopped_at: dict[AttemptId, datetime] = {}
         """When each stopped task was stopped."""
         self._jobs: dict[AttemptId, _Job] = {}
@@ -142,16 +147,24 @@ class PlannerHost:
         if entry is None or entry.job.status.is_finished:
             return False
         now = self._clock.now()
-        fraction = 0.0
-        if entry.finishes_at is not None:
-            total = entry.finishes_at - entry.job.submitted_at
-            fraction = min(1.0, (now - entry.job.submitted_at) / total) if total else 1.0
-        progress = entry.done_before + (1.0 - entry.done_before) * fraction
+        elapsed = now - entry.job.submitted_at
+        progress = dict(entry.carried)
+        used = entry.model_used
+        latest = 0.0
+        for tool, before, takes, costs in entry.segments:
+            if elapsed >= takes:  # this call finished before the stop
+                progress[tool], latest = 1.0, 1.0
+                used = used + costs
+                elapsed -= takes
+                continue
+            share = elapsed / takes if takes else 1.0
+            progress[tool] = latest = before + (1.0 - before) * share
+            used = used + _scaled(costs, share)
+            break
         self._progress[entry.brief.goal_id] = progress
         self.stopped_at[attempt_id] = now
-        used = entry.model_used + _scaled(entry.tools_used, fraction)
-        summary = f"stopped with {progress:.0%} of the work done ({reason})"
-        self._update(entry, JobStatus.CANCELLED, summary, {"progress": progress}, used)
+        summary = f"stopped with {latest:.0%} of the work done ({reason})"
+        self._update(entry, JobStatus.CANCELLED, summary, {"progress": latest}, used)
         return True
 
     def updates(self) -> Sequence[HostJob]:
@@ -189,6 +202,9 @@ class PlannerHost:
         used = Usage()
         tools_used = Usage()
         left = brief.allowance
+        before = self._progress.pop(brief.goal_id, {})
+        ramp = bool(before)  # resuming: the first tool call carries the re-ramp
+        segments: list[tuple[str, float, timedelta, Usage]] = []
         result: tuple[JobStatus, str, dict[str, object]] | None = None
         for _ in range(MAX_TURNS):
             reply = self._model.complete("\n\n".join(transcript), system=SYSTEM)
@@ -212,26 +228,29 @@ class PlannerHost:
             if tool is None or not isinstance(args, Mapping):
                 transcript.append(f"You: {reply.text}\nError: no such tool, or args not an object.")
                 continue
-            if not tool.cost.fits_within(left):
+            done = before.get(tool.name, 0.0)
+            cost = _scaled(tool.cost, 1.0 - done)
+            if not cost.fits_within(left):
                 transcript.append(
-                    f"You: {reply.text}\nError: {tool.name} costs {tool.cost}, more than the"
+                    f"You: {reply.text}\nError: {tool.name} costs {cost}, more than the"
                     f" {left} left of this task's allowance; finish with what you have."
                 )
                 self.refused.append((brief.attempt_id, tool.name))
                 continue
+            before.pop(tool.name, None)  # a second call does the work in full
             output = dict(tool.run(args))
             self.calls.append(ToolCall(brief.attempt_id, tool.name, dict(args), output))
-            spent += tool.time(args)
-            tools_used = tools_used + tool.cost
-            left = left.saturating_sub(tool.cost)
+            takes = tool.time(args) * (1.0 - done)
+            left = left.saturating_sub(cost)
+            if ramp:
+                takes, cost, ramp = takes + self._resume_latency, cost + self._resume_usage, False
+            segments.append((tool.name, done, takes, cost))
+            spent += takes
+            tools_used = tools_used + cost
             transcript.append(f"You: {reply.text}\nResult of {tool.name}: {json.dumps(output)}")
         if result is None:
             result = (JobStatus.FAILED, f"no finish within {MAX_TURNS} turns", {})
-        done = self._progress.pop(brief.goal_id, 0.0)
-        if done:  # continue paused work: what remains of it, plus the re-ramp
-            spent = spent * (1.0 - done) + self._resume_latency
-            tools_used = _scaled(tools_used, 1.0 - done) + self._resume_usage
-        entry.done_before = done
+        entry.segments, entry.carried = segments, before
         entry.model_used, entry.tools_used = used, tools_used
         entry.finishes_at = entry.job.submitted_at + spent
         entry.outcome = (*result, used + tools_used)
