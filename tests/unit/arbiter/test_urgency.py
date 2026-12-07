@@ -103,3 +103,24 @@ def test_urgency_records_the_step_on_its_own() -> None:
     assert ESTIMATOR.estimate(objective(), step, NOW).step == timedelta(minutes=60)
     whole = ESTIMATOR.estimate(due_in(120), step, NOW, remaining=timedelta(minutes=105))
     assert whole.step == timedelta(minutes=60)
+
+
+@pytest.mark.parametrize(("work", "due"), [(45, 60), (45, 76), (90, 60), (0, 20), (0, 120)])
+def test_urgency_records_the_time_left_to_the_deadline(work: float, due: float) -> None:
+    urgency = ESTIMATOR.estimate(due_in(due), Usage(minutes=work), NOW)
+    assert urgency.left == timedelta(minutes=due)
+    assert urgency.slack is not None
+    assert urgency.left - urgency.slack == timedelta(minutes=work)  # the work judged
+
+
+def test_time_left_is_unknown_without_a_deadline() -> None:
+    assert ESTIMATOR.estimate(objective(), Usage(minutes=60), NOW).left is None
+
+
+def test_time_left_gives_the_remaining_work_it_was_judged_against() -> None:
+    whole = ESTIMATOR.estimate(
+        due_in(120), Usage(minutes=60), NOW, remaining=timedelta(minutes=105)
+    )
+    assert whole.left == timedelta(minutes=120)
+    assert whole.slack is not None
+    assert whole.left - whole.slack == timedelta(minutes=105)
