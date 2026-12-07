@@ -120,3 +120,30 @@ class TestReadOnly:
         s = snap(*goals)
         goals.append(goal("b"))
         assert list(s.goals) == [GoalId("a")]
+
+
+class TestAttemptStarts:
+    def test_a_recorded_start_is_kept(self) -> None:
+        active = goal("a", GoalState.ACTIVE)
+        s = Snapshot(
+            taken_at=NOW, objectives=(objective(),), goals=(active,), started={active.id: NOW}
+        )
+        assert s.started == {active.id: NOW}
+        assert s.started_at(active.id) == NOW
+        assert s.started_at(GoalId("other")) is None
+
+    def test_no_starts_by_default(self) -> None:
+        assert snap(goal("a")).started == {}
+
+    def test_a_start_for_an_unknown_goal_is_refused(self) -> None:
+        with pytest.raises(SnapshotError, match="unknown goals"):
+            Snapshot(taken_at=NOW, objectives=(objective(),), goals=(), started={GoalId("x"): NOW})
+
+    def test_a_naive_start_is_refused(self) -> None:
+        with pytest.raises(SnapshotError, match="timezone-aware"):
+            Snapshot(
+                taken_at=NOW,
+                objectives=(objective(),),
+                goals=(goal("a"),),
+                started={GoalId("a"): datetime(2026, 1, 1)},
+            )

@@ -10,6 +10,7 @@ import sqlite3
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from impetus.core.clock import SystemClock
@@ -22,6 +23,7 @@ from impetus.core.ids import (
     ObjectiveId,
     SnapshotId,
 )
+from impetus.core.ids import attempt_id as attempt_of
 from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.protocols import Clock, ConflictError, StoreError
 from impetus.core.records import (
@@ -59,7 +61,22 @@ def _load_snapshot(conn: sqlite3.Connection, clock: Clock) -> Snapshot:
         codec.decode_objective(codec.loads(row["body"]))
         for row in conn.execute("SELECT body FROM objectives")
     ]
-    return Snapshot(taken_at=clock.now(), objectives=objectives, goals=_load_goals(conn))
+    goals = _load_goals(conn)
+    return Snapshot(
+        taken_at=clock.now(), objectives=objectives, goals=goals, started=_active_start(conn, goals)
+    )
+
+
+def _active_start(conn: sqlite3.Connection, goals: list[Goal]) -> dict[GoalId, datetime]:
+    """When the active goal's current attempt was dispatched, from its request."""
+    active = next((g for g in goals if g.state is GoalState.ACTIVE and g.attempts), None)
+    if active is None:
+        return {}
+    row = conn.execute(
+        "SELECT requested_at FROM pending_dispatches WHERE attempt_id = ?",
+        (attempt_of(active.id, active.attempts),),
+    ).fetchone()
+    return {} if row is None else {active.id: codec.decode_time(row["requested_at"])}
 
 
 def _load_goals(conn: sqlite3.Connection, goal_id: GoalId | None = None) -> list[Goal]:

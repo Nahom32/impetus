@@ -452,13 +452,20 @@ def decode_goal(data: JSON) -> Goal:
 
 
 def encode_snapshot(snapshot: Snapshot) -> JSON:
-    """The snapshot's records, without ``taken_at``: equal states encode equally."""
-    return {
+    """The snapshot's records, without ``taken_at``: equal states encode equally.
+
+    Attempt starts are included only when there are some, so a snapshot without
+    them encodes (and is identified) exactly as before they were recorded.
+    """
+    encoded: JSON = {
         "objectives": [
             encode_objective(o) for o in sorted(snapshot.objectives.values(), key=lambda o: o.id)
         ],
         "goals": [encode_goal(g) for g in sorted(snapshot.goals.values(), key=lambda g: g.id)],
     }
+    if snapshot.started:
+        encoded["started"] = {g: encode_time(at) for g, at in sorted(snapshot.started.items())}
+    return encoded
 
 
 def decode_snapshot(data: JSON, *, taken_at: datetime) -> Snapshot:
@@ -466,6 +473,7 @@ def decode_snapshot(data: JSON, *, taken_at: datetime) -> Snapshot:
         taken_at=taken_at,
         objectives=[decode_objective(o) for o in data["objectives"]],
         goals=[decode_goal(g) for g in data["goals"]],
+        started={GoalId(g): decode_time(at) for g, at in data.get("started", {}).items()},
     )
 
 
