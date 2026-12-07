@@ -306,30 +306,51 @@ def run(case: Case) -> Result:
     return result
 
 
-def switch_backs(checked: Sequence[Checked]) -> tuple[int, list[SwitchBack]]:
-    """Count switches, and find returns to an interrupted goal while the goal
-    that interrupted it was itself left unfinished (suspended).
+@dataclass(frozen=True, slots=True)
+class Switched:
+    """A switch: the decision at ``index`` dispatched ``to`` while ``left`` was
+    active, and ``left`` was then suspended."""
 
-    A switch is a decision after which the previously active goal is
-    suspended: the next decision's snapshot shows it SUSPENDED.
-    """
-    switches: list[tuple[int, GoalId, GoalId]] = []  # (index, left, to)
-    for i, c in enumerate(checked[:-1]):
-        active = _active(c.snapshot)
-        to = c.decision.goal_id
+    index: int
+    left: GoalId
+    to: GoalId
+    decision: Decision
+    snapshot: Snapshot
+    """The snapshot the switch was decided on."""
+
+
+def find_switches(seen: Sequence[tuple[Decision, Snapshot]]) -> list[Switched]:
+    """The switches among ``seen``, each decision with the snapshot it was made on,
+    in order. A switch is a dispatch of another goal after which the previously
+    active goal is suspended: the next decision's snapshot shows it SUSPENDED."""
+    found = []
+    for i, (decision, snapshot) in enumerate(seen[:-1]):
+        active = _active(snapshot)
+        to = decision.goal_id
         if active is None or to is None or to == active:
             continue
-        if c.decision.action is not DecisionAction.DISPATCH:
+        if decision.action is not DecisionAction.DISPATCH:
             continue
-        after = checked[i + 1].snapshot.goals.get(active)
+        after = seen[i + 1][1].goals.get(active)
         if after is not None and after.state is GoalState.SUSPENDED:
-            switches.append((i, active, to))
+            found.append(Switched(i, active, to, decision, snapshot))
+    return found
+
+
+def switch_backs(checked: Sequence[Checked]) -> tuple[int, list[SwitchBack]]:
+    """Count switches, and find returns to an interrupted goal while the goal
+    that interrupted it was itself left unfinished (suspended)."""
+    switches = find_switches([(c.decision, c.snapshot) for c in checked])
     backs = []
-    for i, left, to in switches:
-        for j, later_left, later_to in switches:
-            if i < j <= i + SWITCH_BACK_WINDOW and later_left == to and later_to == left:
-                back = checked[j].decision
-                backs.append(SwitchBack(to, left, back.decided_at, back.rationale))
+    for s in switches:
+        for later in switches:
+            if (
+                s.index < later.index <= s.index + SWITCH_BACK_WINDOW
+                and later.left == s.to
+                and later.to == s.left
+            ):
+                back = later.decision
+                backs.append(SwitchBack(s.to, s.left, back.decided_at, back.rationale))
     return len(switches), backs
 
 
