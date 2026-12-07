@@ -97,9 +97,11 @@ the change is wrong and is reverted.
   of three runs with two crashes (duplicates after restart overspend), and,
   with Gemini, of the ticket needing a reproduction (it runs the reproduction
   and overspends). These come from its execution mechanisms, not the agent.
-  With MiniMax, the queue's three agent failures in support (one sample each
-  in two tickets, and its reproduction successes being uneven) may change, so
-  its range is 9 to 12.
+  With MiniMax the queue now succeeds in 2 of 3 runs of each ticket. The two
+  resolved tickets may rise to 3 of 3 once the agent does its tasks; the
+  reproduction ticket may fall, because an agent that does the reproduction
+  overspends, as Gemini's does. So the queue's range with MiniMax is 9
+  (agreeing 3, resolved tickets 6, reproduction 0) to 12.
 - **Gemini's worked example under impetus gets cheaper**: under 10 tool calls
   and under 30k model tokens per run, still succeeding in 3 of 3.
 - **Impetus keeps its advantage**: with each model it succeeds in more runs
