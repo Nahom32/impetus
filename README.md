@@ -4,6 +4,7 @@ A motivation system for software agents. Impetus decides **which goal** a tool-u
 should start, continue, suspend, or close; the host planner decides **how** to achieve it.
 
 - Design: [`Agent_Motivation_System_Design.md`](Agent_Motivation_System_Design.md)
+- Glossary of modules: [`docs/glossary.md`](docs/glossary.md)
 
 ## Layout
 
