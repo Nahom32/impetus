@@ -1,6 +1,7 @@
 """Table-driven: when a better-ranked challenger may interrupt the active goal."""
 
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 
@@ -120,3 +121,86 @@ def test_strict_switching_says_why_it_keeps_the_active_goal() -> None:
         "keeping 'cur': 'new' has less slack (more slack before its deadline than 'new'),"
         " but its deadline is not threatened"
     )
+
+
+# ------------------------------------------------------------ wait margin
+# Slack and steps in minutes, from R4 (validation 6 h 45 min of slack, the
+# recheck 2 h 45 min, both 90 min) and S4 (T-1's diagnosis 3 h 30 min, T-2's
+# 2 h 30 min, both 2 h) in docs/milestone1-domains.md.
+
+R4_ACTIVE, R4_CHALLENGER = Option("validate", slack=405, step=90), Option("recheck", slack=165)
+S4_ACTIVE, S4_CHALLENGER = (
+    Option("diagnose T-1", slack=210, step=120),
+    Option("diagnose T-2", slack=150),
+)
+
+
+def margin(minutes: float) -> SwitchingPolicy:
+    return SwitchingPolicy(wait_margin=timedelta(minutes=minutes))
+
+
+MARGIN_CASES = {
+    "R4, margin 30: waiting leaves 75 min, keep": (30, R4_ACTIVE, R4_CHALLENGER, False),
+    "R4, margin 75: waiting leaves exactly the margin, switch": (
+        75,
+        R4_ACTIVE,
+        R4_CHALLENGER,
+        True,
+    ),
+    "S4, margin 0: waiting leaves 30 min, keep": (0, S4_ACTIVE, S4_CHALLENGER, False),
+    "S4, margin 30: waiting leaves exactly the margin, switch": (
+        30,
+        S4_ACTIVE,
+        S4_CHALLENGER,
+        True,
+    ),
+    "margin 0: waiting would miss the deadline, switch": (
+        0,
+        Option("cur", slack=300, step=120),
+        Option("new", slack=100),
+        True,
+    ),
+    "a threatened deadline still interrupts": (
+        30,
+        Option("cur", slack=300, step=120),
+        Option("new", threat=Threat.THREATENED, slack=20),
+        True,
+    ),
+    "higher priority still interrupts": (
+        30,
+        Option("cur", step=600),
+        Option("new", priority=2),
+        True,
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("minutes", "current", "challenger", "switch"),
+    MARGIN_CASES.values(),
+    ids=MARGIN_CASES.keys(),
+)
+def test_the_wait_margin_interrupts_only_if_waiting_leaves_too_little_slack(
+    minutes: float, current: Option, challenger: Option, switch: bool
+) -> None:
+    decision = margin(minutes).decide(active(current), challenger.assessed())
+    assert decision.switch is switch
+
+
+def test_the_wait_margin_says_why_it_keeps_the_active_goal() -> None:
+    keep = margin(30).decide(active(R4_ACTIVE), R4_CHALLENGER.assessed())
+    assert keep.reason == (
+        "keeping 'validate': 'recheck' has less slack (more slack before its deadline"
+        " than 'recheck'), but waiting 1 h 30 min for 'validate' still leaves it 1 h 15 min"
+    )
+
+
+def test_without_a_wait_margin_less_slack_alone_interrupts_as_before() -> None:
+    assert POLICY.wait_margin is None
+    assert POLICY.decide(active(R4_ACTIVE), R4_CHALLENGER.assessed()).switch
+    assert POLICY.decide(active(S4_ACTIVE), S4_CHALLENGER.assessed()).switch
+
+
+def test_the_wait_margin_must_not_be_negative() -> None:
+    with pytest.raises(ValueError, match="wait_margin"):
+        margin(-1)

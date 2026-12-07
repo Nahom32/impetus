@@ -8,12 +8,13 @@ conclusion); the configuration only introduces new ones.
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from impetus.arbiter.policy import RuleArbiter
 from impetus.arbiter.selection import Selection
+from impetus.arbiter.switching import SwitchingPolicy
 from impetus.arbiter.urgency import UrgencyEstimator
 from impetus.capabilities.registry import SkillRegistry
 from impetus.capabilities.skill import Skill
@@ -82,6 +83,7 @@ def build(
     replaces impetus's goal-selection rules (ranking, switching, stopping) with
     another policy, which then runs on everything else unchanged.
     """
+    policy = _with_switch_margin(selection or Selection(), config)
     if clock is None:
         clock = ManualClock(config.simulated_time) if config.simulated_time else SystemClock()
     closers: list[Callable[[], None]] = []
@@ -96,7 +98,6 @@ def build(
         executor = build_executor(config, clock, providers.model)
 
     _introduce_objectives(store, config.objectives, clock)
-    policy = selection or Selection()
     remaining = domain.remaining_work if (domain and policy.lookahead) else None
     agent = Agent(
         store,
@@ -307,6 +308,17 @@ def make_objective(config: ObjectiveConfig, created_at: datetime) -> Objective:
         deadline=config.deadline,
         permitted_capabilities=config.permitted_capabilities,
     )
+
+
+def _with_switch_margin(policy: Selection, config: Config) -> Selection:
+    """``policy`` with the configured switch margin, if one is configured."""
+    if config.switch_margin is None:
+        return policy
+    if not isinstance(policy.switching, SwitchingPolicy):
+        raise ConfigError(
+            "agent.switch_margin_minutes applies only to impetus's own switching policy"
+        )
+    return replace(policy, switching=replace(policy.switching, wait_margin=config.switch_margin))
 
 
 def _introduce_objectives(
