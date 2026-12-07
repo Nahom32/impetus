@@ -23,6 +23,7 @@ from impetus.eval.llm.cassette import (
     Tally,
 )
 from impetus.eval.llm.interpretation import SETUPS, InterpretationSuite
+from impetus.eval.llm.planner import AGENT_MEASURES, agent_row
 from impetus.eval.llm.planner_runs import PlannerSuite
 from impetus.eval.llm.stats import Spread, spread
 from impetus.eval.llm.world import WorldSuite
@@ -299,14 +300,6 @@ PLANNER_COLUMNS = (
     "hours to deliver",
     "model tokens",
 )
-AGENT_MEASURES = (
-    "tasks",
-    "failed tasks",
-    "tool calls",
-    "calls to another task's tool",
-    "refused calls",
-    "malformed replies",
-)
 
 
 def _render_scoped(
@@ -360,13 +353,7 @@ def _render_scoped(
             "|---|" + "---|" * len(AGENT_MEASURES),
         ]
         for system, counts in r.planner.agent.items():
-            tasks = counts["tasks"]
-            cells = [
-                f"{counts[m]}"
-                + (f" ({counts[m] / tasks:.0%})" if m == "failed tasks" and tasks else "")
-                for m in AGENT_MEASURES
-            ]
-            lines.append(f"| {system} | " + " | ".join(cells) + " |")
+            lines.append(f"| {system} | {agent_row(counts)} |")
     lines += ["", "## Model use", ""]
     lines += ["| Model | Calls | Live calls | Model tokens |", "|---|---|---|---|"]
     for name, u in usage.items():

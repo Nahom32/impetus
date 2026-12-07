@@ -191,3 +191,13 @@ on the scoped host, with a smaller gap for MiniMax (6 runs, from 7) and a
 slightly smaller one for Gemini (8, from 9).
 
 The first host's results stay as recorded and reported.
+
+**Later: the failed-task measure.** The agent table now separates a task the
+agent finished as not succeeded after running its own task's tool ("did its
+work, reported failure") from a failed task, where it never ran that tool or
+the host ended the task. Replaying the same recording, impetus has 20 such
+tasks and 1 failed task with MiniMax (a recheck ended by the host), and 13
+and 0 with Gemini; the queue has 2 and 0 with MiniMax. The figures above are
+as first reported. That the agent reports failure at all where the domain's
+scripted check reports success is the host's prompt leaving "succeeded"
+undefined; it is not changed here.

@@ -155,12 +155,59 @@ def test_agent_counts_name_calls_to_another_tasks_tool() -> None:
     shop.executor.reports()
     assert shop.agent_counts() == {
         "tasks": 1,
+        "did its work, reported failure": 0,
         "failed tasks": 0,
+        "... ended by the host": 0,
         "tool calls": 2,
         "calls to another task's tool": 1,
         "refused calls": 0,
         "malformed replies": 0,
     }
+
+
+FINISH_FAILED = json.dumps({"finish": {"succeeded": False, "summary": "it is broken", "data": {}}})
+
+
+def _counts(*replies: str) -> dict[str, int]:
+    """The agent counts for one "fix" task given ``replies``, then no finish."""
+    clock = ManualClock(NOW)
+    queue = list(replies)
+    shop = Workshop(
+        clock, FakeModelClient(reply=lambda prompt: queue.pop(0) if queue else "no"), TOOLS
+    )
+    goal = Goal(
+        id=GoalId("g"),
+        objective_id=ObjectiveId("obj"),
+        target_outcome="mend it",
+        success_check="mended",
+        required_capability="fix",
+        estimated_cost=Usage(credits=1),
+    )
+    shop.executor.dispatch(
+        goal, Allowance(goal_id=goal.id, amount=Usage(credits=1)), attempt_id(goal.id, 1)
+    )
+    shop.executor.reports()
+    clock.advance(timedelta(hours=1))
+    shop.executor.reports()
+    return shop.agent_counts()
+
+
+def test_a_task_that_did_its_work_and_reported_failure_is_not_a_failed_task() -> None:
+    counts = _counts(CALL_FIX, FINISH_FAILED)
+    assert counts["did its work, reported failure"] == 1
+    assert counts["failed tasks"] == 0
+
+
+def test_a_task_that_never_ran_its_own_tool_is_a_failed_task() -> None:
+    counts = _counts(CALL_LOOK, FINISH_FAILED)
+    assert (counts["did its work, reported failure"], counts["failed tasks"]) == (0, 1)
+    assert counts["... ended by the host"] == 0
+
+
+def test_a_task_the_host_ended_is_a_failed_task_even_after_its_work() -> None:
+    counts = _counts(CALL_FIX)  # then unreadable replies until the turn limit
+    assert (counts["did its work, reported failure"], counts["failed tasks"]) == (0, 1)
+    assert counts["... ended by the host"] == 1
 
 
 def test_a_competent_agent_gets_the_same_verdicts_on_the_scoped_host() -> None:
