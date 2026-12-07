@@ -18,6 +18,7 @@ everything else unchanged, so comparing policies compares goal selection alone.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Protocol, runtime_checkable
 
 from impetus.arbiter.candidates import Waiting
@@ -35,6 +36,43 @@ class Switching(Protocol):
     """Whether a challenger that outranks the active goal should replace it."""
 
     def decide(self, active: Assessed, challenger: Assessed) -> Switch: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SwitchContext:
+    """What a switching rule may weigh beyond the two candidates.
+
+    ``others`` is every admitted candidate this round (for, e.g., how pressed
+    the other objectives are); ``progress`` is how far the active goal's
+    current step has got (see ``progress``), or ``None`` if unknown.
+    """
+
+    now: datetime
+    others: Sequence[Assessed]
+    progress: float | None
+
+
+@runtime_checkable
+class ContextualSwitching(Switching, Protocol):
+    """A switching rule that also weighs the round's context. The arbiter calls
+    ``decide_in`` when a rule has it, and ``decide`` otherwise."""
+
+    def decide_in(self, active: Assessed, challenger: Assessed, ctx: SwitchContext) -> Switch: ...
+
+
+def progress(active: Assessed, snapshot: Snapshot) -> float | None:
+    """How far the active goal's current step has got: the time since its
+    attempt was dispatched over the step's estimated duration, at most 1.
+
+    ``None`` when the snapshot records no start for it or the step has no
+    estimated duration.
+    """
+    goal = active.candidate.goal
+    started = None if goal is None else snapshot.started_at(goal.id)
+    step = active.urgency.step
+    if started is None or step <= timedelta(0):
+        return None
+    return min(1.0, max(0.0, (snapshot.taken_at - started) / step))
 
 
 @dataclass(frozen=True, slots=True)
