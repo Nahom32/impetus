@@ -33,7 +33,7 @@ def test_every_scenario_is_checked(results: list[Result]) -> None:
     assert all(r.checked for r in results)
 
 
-def test_principle_2_every_decision_replays_from_its_recorded_snapshot(
+def test_principle_2_every_decision_replays_from_the_store_alone(
     results: list[Result],
 ) -> None:
     for r in results:

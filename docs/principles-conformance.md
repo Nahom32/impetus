@@ -73,24 +73,26 @@ decision was made on, and a restart continues from the store.
 
 **Checks**: (a) the snapshot recorded in the store is, in content, the one the
 decision saw; (b) an arbiter built separately from the same configuration,
-given that recorded snapshot, the trigger, and the proposals, makes the same
-decision (action, rationale, objective, goal, and every alternative with its
-reason). **Result**: both in all 564 cases.
+given only what the store recorded (the trigger event, the snapshot at the
+decision's time, and the proposals; `trace.replay`), makes the same decision
+(action, rationale, objective, goal, and every alternative with its reason).
+**Result**: both in all 564 cases.
 
-Two caveats, both findings for the trace:
+The first version of this check found two gaps in the trace, both since fixed
+(see *Follow-ups*):
 
 1. **Recorded snapshots keep their first time.** Snapshots are stored by
    content, so an identical state recorded again keeps the time it was first
    recorded. Decisions depend on time (deadlines, slack), so a replay must use
-   the decision's own time (`decided_at`), not the stored snapshot's. The
-   replay here does; anyone replaying from the store must too.
-2. **Proposals are not recorded.** The store alone cannot replay a decision
-   that adopted new work, because the proposals it chose among are not kept.
-   The replay here uses the proposals captured during the run. A process taking
-   over from the store regenerates proposals from events, so continuation works,
-   but an exact, standalone replay of every past decision would need the
-   proposals (or at least their dedup keys and costs) recorded with the
-   decision.
+   the decision's own time (`decided_at`), not the stored snapshot's.
+   `trace.inputs` now re-times the snapshot (`trace.at_decision_time`), and
+   `load_snapshot` says so.
+2. **Proposals were not recorded.** The store alone could not replay a
+   decision that adopted new work, because the proposals it chose among were
+   not kept, and a decision's trigger could not be read back by its ID; the
+   first version replayed with proposals captured during the run. Each
+   decision now records its proposals, and the store reads events back by ID,
+   so the check replays from the store alone.
 
 ### 3. Parallel compositionality
 
@@ -173,9 +175,12 @@ added.
 
 ## Follow-ups
 
-1. Record each decision's proposals (or their dedup keys and costs) with the
-   decision, so any past decision can be replayed from the store alone.
-2. Document in the trace that replay must use `decided_at`, since stored
-   snapshots keep their first time.
+1. ~~Record each decision's proposals with the decision, so any past decision
+   can be replayed from the store alone.~~ Done: `Decision.proposals`
+   (migration 0005), `GoalStore.event`, and `trace.replay`; principle 2 is now
+   checked from the store alone.
+2. ~~Document in the trace that replay must use `decided_at`, since stored
+   snapshots keep their first time.~~ Done: `trace.at_decision_time`, used by
+   `trace.inputs`, and noted on `load_snapshot`.
 3. Restate Part 2's aim as reducing unwarranted (eager) switches without
-   missing deadlines, not as fixing stability.
+   missing deadlines, not as fixing stability (in the pre-registration).

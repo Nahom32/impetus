@@ -13,7 +13,7 @@ the four held-out workflows in simulation, with impetus's own goal selection
 |---|---|---|
 | 1. Modular appraisal and decision | Deciding again with the proposals in reverse order gives the same decision | 564 of 564 |
 | 2. Reciprocal state simulation | The recorded snapshot is what the decision saw | 564 of 564 |
-| | A separately built arbiter replays the decision from its recorded snapshot | 564 of 564 |
+| | A separately built arbiter replays the decision from the store alone | 564 of 564 |
 | 3. Parallel compositionality | Each objective delivers the same verdict run together as alone (multi-objective scenarios) | 47 of 47 objectives |
 | 4. Homeostatic stability | Switch-backs: a return to the interrupted goal while the interrupting one is left unfinished | 0 in 31 switches |
 | 5. Incremental objective embodiment | No objective's priority changes across the snapshots its decisions saw | 0 changes |
