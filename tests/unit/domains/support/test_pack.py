@@ -80,3 +80,18 @@ def test_the_ticket_is_resolved_once_the_fix_is_sent() -> None:
     pending = state(work("f", "send the fix: upgrade to 2.4", GoalState.READY))
     assert check.ready(objective, pending) is None
     assert check.ready(objective, state(work("w", "send the workaround for KB-17"))) is None
+
+
+def test_the_agents_own_work_holds_the_foreground_only_when_asked() -> None:
+    def foreground(settings: Settings) -> list[str]:
+        return sorted(s.name for s in skills(settings) if s.foreground)
+
+    assert foreground(Settings()) == []
+    assert foreground(Settings.parse({"foreground": True})) == [
+        "analyze_logs",
+        "kb_search",
+        "reply_customer",
+        "reproduce_issue",
+    ]
+    with pytest.raises(ConfigError, match="must be true or false"):
+        pack({"foreground": 1})

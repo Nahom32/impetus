@@ -131,7 +131,7 @@ class PlanComparison:
                 success_check=f"explainer {name} has results with its {self.settings.attribute}",
                 benefit=f"explainer {name} is part of the requested comparison",
             )
-            for name in self.settings.explainers
+            for name in self.settings.explainers_for(objective_id)
             if not _known(snapshot, objective_id, run_outcome(name))
         ]
 
@@ -150,7 +150,8 @@ class ComparisonProgress:
         if explainer_of(goal) is None:
             return []  # only a finished run changes what can be checked
         found = results(snapshot, goal.objective_id, self.settings)
-        pending = [n for n in self.settings.explainers if n not in found]
+        requested = self.settings.explainers_for(goal.objective_id)
+        pending = [n for n in requested if n not in found]
         evidence = tuple(found[n] for n in sorted(found))
         if pending and len(found) >= 2:
             return [
@@ -200,7 +201,7 @@ class ExplainerDiscovery:
         name = str(found.data["explainer"])
         if not name.strip():
             return []
-        if name in self.settings.explainers:
+        if name in self.settings.explainers_for(objective_id):
             if _known(snapshot, objective_id, run_outcome(name)):
                 return []
             return [

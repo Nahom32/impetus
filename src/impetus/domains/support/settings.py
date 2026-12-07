@@ -35,6 +35,11 @@ class Settings:
     feature_cost: Usage = field(default_factory=lambda: Usage(credits=1, minutes=10))
     approval: str = "product_approval"
     """Permission needed to file feature requests on the customer's behalf."""
+    foreground: bool = False
+    """Whether the agent's own work (searching, replying, diagnosing,
+    reproducing) holds its single foreground, so that switching away pauses
+    it. Off by default: every job runs alongside the others, as if the agent
+    had unlimited attention."""
 
     @classmethod
     def parse(cls, options: Mapping[str, Any]) -> "Settings":
@@ -52,6 +57,7 @@ class Settings:
             reproduce_cost=cost("reproduce_cost", default.reproduce_cost),
             feature_cost=cost("feature_cost", default.feature_cost),
             approval=t.text("approval", default.approval),
+            foreground=t.flag("foreground", default.foreground),
         )
         t.done()
         return made

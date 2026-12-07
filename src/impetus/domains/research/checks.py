@@ -36,7 +36,8 @@ class ComparisonReady:
 
     def ready(self, objective: Objective, snapshot: Snapshot) -> str | None:
         found = results(snapshot, objective.id, self.settings)
-        if any(name not in found for name in self.settings.explainers):
+        requested = self.settings.explainers_for(objective.id)
+        if any(name not in found for name in requested):
             return None
         splits = {str(found[name].data[self.settings.attribute]) for name in found}
         if len(splits) != 1:
@@ -50,6 +51,6 @@ class ComparisonReady:
         )
         if not rechecked:
             return None
-        names = ", ".join(self.settings.explainers)
+        names = ", ".join(requested)
         split = splits.pop()
         return f"explainers {names} all have results on {split} and the comparison was rechecked"
