@@ -117,8 +117,8 @@ def _parser() -> argparse.ArgumentParser:
         "--host",
         choices=("as-run", "scoped"),
         default="as-run",
-        help="the Level 3 agent host for --goal-selection --llm: as run, or scoped (tools"
-        " scoped to the task, reprompting on an unreadable reply; docs/level3-host.md)",
+        help="the Level 3 agent host for --llm: as run, or scoped (tools scoped to the task,"
+        " reprompting on an unreadable reply; docs/level3-host.md)",
     )
     evaluate.add_argument(
         "--cassettes", type=Path, default=Path("eval/cassettes"), help="where replies are kept"
@@ -423,10 +423,23 @@ def _eval_llm(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"impetus: {exc}", file=sys.stderr)
         return 2
-    store = Models(args.cassettes, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
+    scoped = args.host == "scoped"
+    if scoped and levels != [3]:
+        print("impetus: --host scoped applies to Level 3 only: pass --levels 3", file=sys.stderr)
+        return 2
+    # the scoped host has its own cassettes, which recording the main evaluation
+    # in full (and pruning what its report does not use) never touches
+    folder = args.cassettes / "scoped" if scoped else args.cassettes
+    store = Models(folder, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
     try:
         results = evaluate(
-            models, judge=judge, embedder=embedder, store=store, samples=args.repeat, levels=levels
+            models,
+            judge=judge,
+            embedder=embedder,
+            store=store,
+            samples=args.repeat,
+            levels=levels,
+            scoped=scoped,
         )
     except CassetteMissError as exc:
         store.save()
@@ -448,8 +461,9 @@ def _eval_llm(args: argparse.Namespace) -> int:
         dropped = store.prune()
         if dropped:
             print(f"dropped {dropped} recorded repl(ies) no prompt asks for any more")
-    output = args.output or Path("docs/llm-evaluation.md")
-    runs = write(results, store.usage(), args.repeat, output)
+    default = "docs/llm-evaluation-scoped.md" if scoped else "docs/llm-evaluation.md"
+    output = args.output or Path(default)
+    runs = write(results, store.usage(), args.repeat, output, scoped=scoped)
     live = sum(u["live calls"] for u in store.usage().values())
     print(f"wrote {output} and {runs} ({live:.0f} live call(s))")
     return 0

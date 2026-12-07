@@ -70,8 +70,8 @@ class Tool:
     cost: Usage
     run: Callable[[Mapping[str, Any]], Mapping[str, Any]]
     """Returns the tool's result, from the scenario's ground truth."""
-    capability: str | None = None
-    """The capability this tool serves, for a host that scopes tools to the task."""
+    capabilities: frozenset[str] = frozenset()
+    """The capabilities this tool serves, for a host that scopes tools to the task."""
 
     def time(self, args: Mapping[str, Any]) -> timedelta:
         return self.duration(args) if callable(self.duration) else self.duration
@@ -284,7 +284,7 @@ class PlannerHost:
         """The tools this task may call: those serving its capability, if scoped."""
         if not self._scoped:
             return self._tools
-        serving = {n: t for n, t in self._tools.items() if t.capability == brief.capability}
+        serving = {n: t for n, t in self._tools.items() if brief.capability in t.capabilities}
         return serving or self._tools
 
     def _task(self, brief: Brief, offered: Mapping[str, Tool]) -> str:
@@ -414,9 +414,9 @@ class Workshop:
         not offered), calls refused by the allowance, and unreadable replies."""
         host = self.host
         capability = {a: e.brief.capability for a, e in host._jobs.items()}
-        serves = {n: t.capability for n, t in host._tools.items()}
+        serves = {n: t.capabilities for n, t in host._tools.items()}
         off_task = sum(
-            serves[c.tool] is not None and serves[c.tool] != capability[c.attempt_id]
+            bool(serves[c.tool]) and capability[c.attempt_id] not in serves[c.tool]
             for c in host.calls
         )
         return {
