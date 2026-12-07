@@ -153,7 +153,12 @@ class RecordingImpetus(ImpetusSystem):
         call = next(
             c
             for c in reversed(self.calls)
-            if replace(c.decision, snapshot_id=decision.snapshot_id, budgets=decision.budgets)
+            if replace(
+                c.decision,
+                snapshot_id=decision.snapshot_id,
+                budgets=decision.budgets,
+                proposals=decision.proposals,
+            )
             == decision
         )
         assert decision.snapshot_id is not None

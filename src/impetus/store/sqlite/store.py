@@ -180,6 +180,7 @@ def _decode_decision(row: sqlite3.Row) -> Decision:
         objective_id=None if objective_id is None else ObjectiveId(objective_id),
         alternatives=tuple(codec.decode_alternative(a) for a in codec.loads(row["alternatives"])),
         snapshot_id=None if snapshot_id is None else SnapshotId(snapshot_id),
+        proposals=tuple(codec.decode_proposal(p) for p in codec.loads(row["proposals"])),
     )
 
 
@@ -351,8 +352,8 @@ class SQLiteUnitOfWork:
         with _constraints():
             conn.execute(
                 "INSERT INTO decisions (id, trigger_id, action, goal_id, objective_id,"
-                " decided_at, rationale, budgets, alternatives, snapshot_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " decided_at, rationale, budgets, alternatives, snapshot_id, proposals)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     decision.id,
                     decision.trigger,
@@ -364,6 +365,7 @@ class SQLiteUnitOfWork:
                     codec.dumps(codec.encode_budgets(decision.budgets)),
                     codec.dumps([codec.encode_alternative(a) for a in decision.alternatives]),
                     decision.snapshot_id,
+                    codec.dumps([codec.encode_proposal(p) for p in decision.proposals]),
                 ),
             )
 
