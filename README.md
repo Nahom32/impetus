@@ -5,6 +5,7 @@ should start, continue, suspend, or close; the host planner decides **how** to a
 
 - Design: [`Agent_Motivation_System_Design.md`](Agent_Motivation_System_Design.md)
 - Glossary of modules: [`docs/glossary.md`](docs/glossary.md)
+- Public benchmarks for future evaluation: [`docs/future-benchmarks.md`](docs/future-benchmarks.md)
 
 ## Layout
 
