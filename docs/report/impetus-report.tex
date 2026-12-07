@@ -98,7 +98,9 @@ simulation, \impetus{} delivered validly in 8 of 8 scenarios against 4 of 8 for
 the queue. With a model simulating the world, it was valid in all 21
 scenario--samples with both models, against 9 of 21 for the queue. With a model
 doing the work, \impetus{} succeeded in 16 of 18 runs with MiniMax~M3 and 18 of
-18 with Gemini~3.8~Flash, against 9 of 18 for the queue with either model. A
+18 with Gemini~3.8~Flash, against 9 of 18 for the queue with either model, and
+17 and 18 of 18 against 11 and 9 on a host that offers each task only its own
+tools and says what ``succeeded'' means. A
 pre-registered experiment on a held-out workflow then gives every policy the same
 executor, so that only goal selection differs: \impetus{} was valid in 5 of 5
 scenarios where two objectives compete, against 4 for a preemptive deadline
@@ -584,7 +586,9 @@ time and costs what the scenario specifies, and the host refuses calls that woul
 exceed the task's allowance. An option, used only where stated, \emph{scopes}
 the host: each task is offered only the tools serving its capability, and an
 unreadable reply is answered with a request for one JSON action rather than
-failing the task. The same host serves both systems; only the choice
+failing the task. A second option, likewise used only where stated, says in the
+host's prompt what ``succeeded'' means: that the agent did the task, even if
+what it found is a problem. The same host serves both systems; only the choice
 of the next task differs. Success is decided by the domain's checks or, where
 they cannot decide (a partial delivery), by a judge model
 \cite{zheng2023judging} that receives the objective, the ground truth, the
@@ -733,7 +737,7 @@ jobs after every crash.}
 Scenario & I & Q & I & Q & I & Q & I & Q & I & Q & I & Q \\
 \midrule
 three runs, agreeing & \msd{10.0}{1.7} & \msd{10.0}{1.7} & \msd{\textbf{5.33}}{0.29} & \msd{9.50}{0.87} & \msd{10.9}{2.2} & \msd{10.9}{2.2} & 5 & 5 & \textbf{4.50} & 7.00 & \msd{5.5}{1.2} & \msd{5.5}{1.2} \\
-worked example & \msd{8.7}{1.5} & \msd{8.7}{1.2} & \msd{\textbf{5.50}}{0.87} & \msd{9.33}{0.58} & \msd{13.9}{4.2} & \msd{11.3}{1.5} & \msd{21.0}{10.4} & \msd{5.7}{0.6} & \msd{8.33}{4.9} & \msd{7.83}{0.29} & \msd{51.6}{33.2} & \msd{5.0}{0.8} \\
+worked example & \msd{8.7}{1.5} & \msd{8.7}{1.2} & \msd{\textbf{5.50}}{0.87} & \msd{9.33}{0.58} & \msd{13.9}{4.2} & \msd{11.3}{1.5} & \msd{24.7}{7.2} & \msd{5.7}{0.6} & \msd{10.2}{3.3} & \msd{7.83}{0.29} & \msd{60.1}{26.0} & \msd{5.0}{0.8} \\
 three runs, two crashes & \msd{10.0}{1.7} & \msd{15.0}{2.6} & \msd{\textbf{5.33}}{0.29} & \msd{11.2}{0.76} & \msd{10.9}{2.2} & \msd{15.8}{3.0} & 5 & 7 & \textbf{4.50} & 8.50 & \msd{5.5}{1.2} & \msd{7.0}{1.3} \\
 ticket resolved & 5 & \msd{3.7}{2.3} & 4.25 & \msd{4.11}{0.96} & \msd{8.9}{1.0} & \msd{6.4}{3.8} & 5 & 5 & 4.25 & 4.67 & \msd{4.4}{0.2} & \msd{4.4}{0.2} \\
 ticket resolved, crash & 5 & \msd{4.7}{2.3} & 4.25 & \msd{5.28}{0.96} & \msd{8.9}{1.0} & \msd{7.6}{3.8} & 5 & 6 & \textbf{4.25} & 5.83 & \msd{4.4}{0.2} & \msd{5.3}{0.3} \\
@@ -809,7 +813,53 @@ with high variance, before \impetus{} delivered the comparable subset. The queue
 that scenario only because it never recognised the budget limit; it failed every
 sample. Outside the worked example, tool calls under both systems were similar,
 indicating that the difference lies in \emph{which} work is chosen and when, not
-in how each task is carried out.
+in how each task is carried out. Two later tests trace the worked example's
+extra cost to the host.
+
+\paragraph{On a scoped host, and with ``succeeded'' defined.} Each test was
+pre-registered with predictions and recorded Level~3 again with both models,
+three samples, and both systems on the same host (\cref{tab:l3hosts}). The
+first used the scoped host of \cref{sec:selection}, with each research and
+support tool declaring the capabilities it serves. \impetus{} succeeded in 17
+of 18 runs with each model, the queue in 11 with MiniMax and 9 with Gemini;
+every queue failure was again an overrun in the worked example, the crash
+scenario, or (with Gemini) the reproduction ticket. Gemini's worked example
+became cheaper but still cost \impetus{} 10 tool calls per run, and MiniMax's
+rose from 8.7 to 21, now that its agent did the tasks it was given. Replaying
+them showed why: the tasks that validate and recheck the results ran their check,
+correctly found explainer B on another split, and finished as ``not
+succeeded'', because the prompt never said what ``succeeded'' means. Each such
+task ended as failed, and \impetus{}, as it should for a failed task, tried it
+again. The second test defined the term in the prompt. No task that did its
+work was then reported as failed, with either model or system; \impetus{}'s
+worked example fell to 6 tool calls and 7.5k tokens per run with Gemini and
+7.3 calls with MiniMax, close to the six tasks the example needs, and
+\impetus{} succeeded in 17 of 18 runs with MiniMax and 18 of 18 with Gemini,
+against the queue's 11 and 9. Every prediction of the second test held, and
+all but four of the first, which are reported with their causes in the
+repository. The comparison between the systems therefore holds on every host
+we tried; what changed with the host was \impetus{}'s cost, not its advantage.
+
+\begin{table}[t]
+\centering\small
+\caption{Level~3 on three hosts: successful runs (of 18) for \impetus{} (I) and
+the queue (Q), and \impetus{}'s tool calls and model tokens per run in the
+worked example. The scoped host offers each task only its own tools; the last
+row also defines ``succeeded'' in the host's prompt.}
+\label{tab:l3hosts}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}l cc cc cc@{}}
+\toprule
+ & \multicolumn{2}{c}{MiniMax M3} & \multicolumn{2}{c}{Gemini 3.8 Flash} & \multicolumn{2}{c}{Worked example, I} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Host & I & Q & I & Q & MiniMax & Gemini \\
+\midrule
+as first run & 16 & 9 & \textbf{18} & 9 & 8.7, 14k & 24.7, 60k \\
+scoped & \textbf{17} & \textbf{11} & 17 & 9 & 21.0, 25k & 10.0, 46k \\
+scoped, ``succeeded'' defined & \textbf{17} & \textbf{11} & \textbf{18} & 9 & \textbf{7.3}, \textbf{11k} & \textbf{6.0}, \textbf{7.5k} \\
+\bottomrule
+\end{tabular}}
+\end{table}
 
 % =================================================================== 5b
 \section{Goal Selection on a Shared Executor}
@@ -1387,8 +1437,10 @@ scenarios), yet the control-level outcomes were nearly identical. Choosing what 
 work on is separable from the model's competence at doing it. Where the models
 did differ, at Level~3 of the goal-selection experiment, the difference lay in
 the host: offered only each task's own tools, MiniMax's agent did the work as
-Gemini's did. How a harness presents a task is part of what the model can do
-with it \cite{zhong2026harness}.
+Gemini's did. And with ``succeeded'' left undefined in the host's prompt,
+both models reported correct checks as failed, which \impetus{} then retried;
+defined, the retries stopped. How a harness presents a task is part of what
+the model can do with it \cite{zhong2026harness}.
 
 \paragraph{Interpretation bounds the pipeline.} Both models misread noisy messages
 half of the time. Since arbitration can only be as good as the facts motives act
@@ -1414,8 +1466,10 @@ on, improving interpretation is likely to yield more than refining ranking.
   their first run exposed.
   \item \textbf{The Level~3 host.} With MiniMax~M3 doing the work, the
   goal-selection experiment needed a scoped host, which offers each task only
-  its own tools, to produce enough valid runs; the main evaluation's Level~3
-  (\cref{sec:results}) still runs on the host as first run.
+  its own tools, to produce enough valid runs. The main evaluation's Level~3
+  holds on that host and with ``succeeded'' defined in its prompt
+  (\cref{tab:l3hosts}), but both options were added after a first recording
+  showed the need for them, and neither is the host's default.
   \item \textbf{Switching rules.} The default, switching on less slack,
   never missed a deadline in twenty-three held-out scenarios but made seven
   unwarranted switches; no rule tested both avoids those and meets every
@@ -1435,7 +1489,8 @@ budgets, and checks held constant, explicit admission, reservation, arbitration,
 and transactional dispatch turned four invalid deliveries into valid ones in
 simulation, held that advantage with two real models simulating the world, and
 nearly doubled the success of a language-model agent doing the work (16 and 18 of
-18 against 9 of 18). With execution itself held equal, explicit goal selection
+18 against 9 of 18), an advantage that held on a host that offers each task
+only its own tools and defines success (17 and 18 against 11 and 9). With execution itself held equal, explicit goal selection
 still delivered validly in more scenarios than a preemptive deadline scheduler
 and FIFO (5 against 4 and 1), at the lowest cost, by stopping work that had
 become worthless and stating what the budget could not cover; with a host that
@@ -1487,6 +1542,19 @@ uv run impetus eval --llm --repeat 3 \
     --model gemini/gemini-3.8-flash \
     --judge asicloud/minimax/minimax-m3 \
     --output docs/llm-evaluation.md
+uv run impetus eval --llm --host scoped \
+    --repeat 3 --levels 3 \
+    --model asicloud/minimax/minimax-m3 \
+    --model gemini/gemini-3.8-flash \
+    --judge asicloud/minimax/minimax-m3 \
+    --output docs/llm-evaluation-scoped.md
+uv run impetus eval --llm \
+    --host scoped-defined \
+    --repeat 3 --levels 3 \
+    --model asicloud/minimax/minimax-m3 \
+    --model gemini/gemini-3.8-flash \
+    --judge asicloud/minimax/minimax-m3 \
+    --output docs/llm-evaluation-scoped-defined.md
 uv run impetus eval --goal-selection \
     --output docs/goal-selection-results.md
 uv run impetus eval --goal-selection --llm \
@@ -1521,7 +1589,12 @@ uv run impetus eval \
 requires the \code{openai} and \code{gemini} extras; drawing the figures requires the
 \code{plots} extra (matplotlib). Per-run data are in
 \code{docs/llm-evaluation-runs.json} and recorded replies in
-\code{eval/cassettes/}; the goal-selection experiment's are in
+\code{eval/cassettes/}; Level~3 on the scoped host and with ``succeeded''
+defined are in \code{docs/llm-evaluation-scoped-runs.json} and
+\code{docs/llm-evaluation-scoped-defined-runs.json}, with replies in
+\code{eval/cassettes/scoped/} and \code{eval/cassettes/scoped-defined/} and
+pre-registrations in \code{docs/main-eval-scoped.md} and
+\code{docs/define-success.md}; the goal-selection experiment's are in
 \code{docs/goal-selection-live-runs.json} and \code{eval/cassettes/goal-selection/},
 and on the scoped host in \code{docs/goal-selection-live-scoped-runs.json} and
 \code{eval/cassettes/goal-selection-scoped/}, with its pre-registration in
