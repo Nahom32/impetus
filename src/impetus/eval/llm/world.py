@@ -11,7 +11,9 @@ A result must be JSON with the fields the domain reads (``eval_split`` for a
 run, ``logs`` for the customer's reply, ``fix`` or ``reproduce`` for a
 diagnosis, ...). A reply that is not becomes a failed job and is kept, so a
 malformed world counts against nobody silently. After a run, consistency
-checks look for a world that contradicted itself.
+checks look for a world that contradicted itself. With ``reask`` (off by
+default, ``docs/world-checked.md``), a reply that contradicts a fact that can
+be checked is sent back once or twice, naming the contradiction.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -104,20 +106,30 @@ def fields_for(outcome: str) -> str:
     return "no fields are needed: use {}"
 
 
+MAX_REASKS = 2
+"""How often ``ModelWorld`` sends back a reply that contradicts its facts."""
+
+
 @dataclass
 class ModelWorld:
     """A cluster script whose results come from ``model``; timing and cost from ``timing``.
 
     ``splits``, if given, is each explainer's true split, so a world that reports
-    another one is caught as contradicting its facts.
+    another one is caught as contradicting its facts. With ``reask``, a reply
+    that fails one of the single-job checks (``problem``) is sent back, naming
+    what it contradicts, at most ``MAX_REASKS`` times; the last reply is used
+    whatever it says.
     """
 
     model: ModelClient
     facts: str
     timing: Script
     splits: Mapping[str, str] = field(default_factory=dict)
+    reask: bool = False
     malformed: list[tuple[str, str]] = field(default_factory=list)
     results: list[tuple[str, dict[str, object]]] = field(default_factory=list)
+    reasks: list[tuple[str, str]] = field(default_factory=list)
+    """Each re-ask: the job, and what the reply contradicted."""
 
     def __call__(self, outcome: str) -> JobSpec:
         scripted = self.timing(outcome)
@@ -125,14 +137,50 @@ class ModelWorld:
             f"What is true in this world: {self.facts}\n\nThe job: {outcome}.\n"
             f"Fields for data: {fields_for(outcome)}."
         )
-        reply = self.model.complete(prompt, system=SYSTEM)
-        try:
-            succeeded, summary, data = parse_structured(reply.text)
-        except MalformedReplyError as exc:
-            self.malformed.append((outcome, reply.text))
-            return replace(scripted, succeeds=False, claim=f"malformed world reply: {exc}", data={})
+        for attempt in range(MAX_REASKS + 1):
+            reply = self.model.complete(prompt, system=SYSTEM)
+            try:
+                succeeded, summary, data = parse_structured(reply.text)
+            except MalformedReplyError as exc:
+                self.malformed.append((outcome, reply.text))
+                return replace(
+                    scripted, succeeds=False, claim=f"malformed world reply: {exc}", data={}
+                )
+            found = self.problem(outcome, data) if self.reask else None
+            if found is None or attempt == MAX_REASKS:
+                break
+            self.reasks.append((outcome, found))
+            prompt += (
+                f"\n\nYour reply: {reply.text}\nThat reply contradicts the facts: {found}."
+                " Reply again."
+            )
         self.results.append((outcome, data))
         return replace(scripted, succeeds=succeeded, claim=summary, data=data)
+
+    def problem(self, outcome: str, data: Mapping[str, object]) -> str | None:
+        """What one job's result contradicts, if anything: the checks of
+        ``contradictions`` that need only this result."""
+        if outcome.startswith("run explainer ") and "eval_split" in data:
+            name = outcome.split()[2]
+            truth = self.splits.get(name)
+            if truth is not None and str(data["eval_split"]) != truth:
+                return (
+                    f"the facts say explainer {name} was evaluated on {truth},"
+                    f" not {data['eval_split']}"
+                )
+        if outcome.startswith("rerun explainer "):
+            wanted = outcome.split()[-1]
+            if str(data.get("eval_split")) != wanted:
+                return f"the job reruns it on {wanted}, so eval_split is {wanted}"
+        if outcome == "diagnose the problem from the logs" and ("fix" in data) == bool(
+            data.get("reproduce")
+        ):
+            return 'a diagnosis gives either a fix or "reproduce": true, not both or neither'
+        if outcome == "search known issues" and bool(data.get("known_issue")) != bool(
+            data.get("workaround")
+        ):
+            return "a known issue comes with its workaround, and a workaround only with one"
+        return None
 
     def contradictions(self) -> list[str]:
         """Places where the world contradicted itself or the facts' shape."""
@@ -194,10 +242,13 @@ class WorldRun:
     metrics: Metrics
     malformed: int
     contradictions: tuple[str, ...]
+    reasks: int = 0
 
 
-def run_world(world: WorldScenario, system: str, model: ModelClient, sample: int) -> WorldRun:
-    simulated = ModelWorld(model, world.facts, world.scenario.script, world.splits)
+def run_world(
+    world: WorldScenario, system: str, model: ModelClient, sample: int, *, reask: bool = False
+) -> WorldRun:
+    simulated = ModelWorld(model, world.facts, world.scenario.script, world.splits, reask=reask)
     run: Run = simulate(replace(world.scenario, script=simulated), SYSTEMS[system])
     return WorldRun(
         scenario=world.scenario.name,
@@ -206,6 +257,7 @@ def run_world(world: WorldScenario, system: str, model: ModelClient, sample: int
         metrics=measure(run),
         malformed=len(simulated.malformed),
         contradictions=tuple(simulated.contradictions()),
+        reasks=len(simulated.reasks),
     )
 
 
@@ -216,6 +268,8 @@ class WorldSuite:
     model_for: Callable[[WorldScenario, int], ModelClient]
     worlds: Sequence[WorldScenario] = WORLDS
     samples: int = 1
+    reask: bool = False
+    """Re-ask a world that contradicts its facts (``docs/world-checked.md``)."""
     runs: list[WorldRun] = field(default_factory=list)
 
     def run(self) -> list[WorldRun]:
@@ -223,7 +277,7 @@ class WorldSuite:
             for sample in range(self.samples):
                 model = self.model_for(world, sample)
                 for system in SYSTEMS:
-                    self.runs.append(run_world(world, system, model, sample))
+                    self.runs.append(run_world(world, system, model, sample, reask=self.reask))
         return self.runs
 
     def summary(self) -> dict[tuple[str, str], dict[str, Spread]]:
@@ -243,6 +297,7 @@ class WorldSuite:
                 ),
                 "malformed": spread([float(r.malformed) for r in runs]),
                 "contradictions": spread([float(len(r.contradictions)) for r in runs]),
+                "re-asks": spread([float(r.reasks) for r in runs]),
             }
             for key, runs in grouped.items()
         }

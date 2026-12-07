@@ -122,6 +122,13 @@ def _parser() -> argparse.ArgumentParser:
         ' "succeeded" defined in its prompt (main evaluation only; docs/define-success.md)',
     )
     evaluate.add_argument(
+        "--world",
+        choices=("as-run", "checked"),
+        default="as-run",
+        help="the Level 2 world for --llm: as run, or checked (a reply that contradicts the"
+        " facts is re-asked; main evaluation, --levels 2 only; docs/world-checked.md)",
+    )
+    evaluate.add_argument(
         "--cassettes", type=Path, default=Path("eval/cassettes"), help="where replies are kept"
     )
     evaluate.add_argument("--env-file", type=Path, help="read API keys from this file first")
@@ -365,6 +372,9 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
     if args.host == "scoped-defined":
         print("impetus: --host scoped-defined applies to the main evaluation only", file=sys.stderr)
         return 2
+    if args.world == "checked":
+        print("impetus: --world checked applies to the main evaluation only", file=sys.stderr)
+        return 2
     scoped = args.host == "scoped"
     if scoped and levels != [3]:
         print("impetus: --host scoped applies to Level 3 only: pass --levels 3", file=sys.stderr)
@@ -429,6 +439,10 @@ def _eval_llm(args: argparse.Namespace) -> int:
         return 2
     scoped = args.host in ("scoped", "scoped-defined")
     defined = args.host == "scoped-defined"
+    checked = args.world == "checked"
+    if checked and (levels != [2] or scoped):
+        print("impetus: --world checked applies to Level 2 only: pass --levels 2", file=sys.stderr)
+        return 2
     if scoped and levels != [3]:
         print(
             f"impetus: --host {args.host} applies to Level 3 only: pass --levels 3",
@@ -438,6 +452,8 @@ def _eval_llm(args: argparse.Namespace) -> int:
     # the scoped hosts have their own cassettes, which recording the main
     # evaluation in full (and pruning what its report does not use) never touches
     folder = args.cassettes / args.host if scoped else args.cassettes
+    if checked:
+        folder = args.cassettes / "world-checked"
     store = Models(folder, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
     try:
         results = evaluate(
@@ -449,6 +465,7 @@ def _eval_llm(args: argparse.Namespace) -> int:
             levels=levels,
             scoped=scoped,
             define_success=defined,
+            world_checked=checked,
         )
     except CassetteMissError as exc:
         store.save()
@@ -466,13 +483,23 @@ def _eval_llm(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    if args.record and levels == [1, 2, 3]:
+    if args.record and (levels == [1, 2, 3] or checked):
         dropped = store.prune()
         if dropped:
             print(f"dropped {dropped} recorded repl(ies) no prompt asks for any more")
     default = f"docs/llm-evaluation-{args.host}.md" if scoped else "docs/llm-evaluation.md"
+    if checked:
+        default = "docs/llm-evaluation-world-checked.md"
     output = args.output or Path(default)
-    runs = write(results, store.usage(), args.repeat, output, scoped=scoped, define_success=defined)
+    runs = write(
+        results,
+        store.usage(),
+        args.repeat,
+        output,
+        scoped=scoped,
+        define_success=defined,
+        world_checked=checked,
+    )
     live = sum(u["live calls"] for u in store.usage().values())
     print(f"wrote {output} and {runs} ({live:.0f} live call(s))")
     return 0
