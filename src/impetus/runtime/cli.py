@@ -115,10 +115,11 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--levels", default="1,2,3", help="which levels to run, e.g. 1,3")
     evaluate.add_argument(
         "--host",
-        choices=("as-run", "scoped"),
+        choices=("as-run", "scoped", "scoped-defined"),
         default="as-run",
         help="the Level 3 agent host for --llm: as run, or scoped (tools scoped to the task,"
-        " reprompting on an unreadable reply; docs/level3-host.md)",
+        " reprompting on an unreadable reply; docs/level3-host.md), or scoped with"
+        ' "succeeded" defined in its prompt (main evaluation only; docs/define-success.md)',
     )
     evaluate.add_argument(
         "--cassettes", type=Path, default=Path("eval/cassettes"), help="where replies are kept"
@@ -361,6 +362,9 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
         return 2
     # its own cassettes, so recording the main evaluation in full (which drops replies
     # its report does not use) never touches these
+    if args.host == "scoped-defined":
+        print("impetus: --host scoped-defined applies to the main evaluation only", file=sys.stderr)
+        return 2
     scoped = args.host == "scoped"
     if scoped and levels != [3]:
         print("impetus: --host scoped applies to Level 3 only: pass --levels 3", file=sys.stderr)
@@ -423,13 +427,17 @@ def _eval_llm(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"impetus: {exc}", file=sys.stderr)
         return 2
-    scoped = args.host == "scoped"
+    scoped = args.host in ("scoped", "scoped-defined")
+    defined = args.host == "scoped-defined"
     if scoped and levels != [3]:
-        print("impetus: --host scoped applies to Level 3 only: pass --levels 3", file=sys.stderr)
+        print(
+            f"impetus: --host {args.host} applies to Level 3 only: pass --levels 3",
+            file=sys.stderr,
+        )
         return 2
-    # the scoped host has its own cassettes, which recording the main evaluation
-    # in full (and pruning what its report does not use) never touches
-    folder = args.cassettes / "scoped" if scoped else args.cassettes
+    # the scoped hosts have their own cassettes, which recording the main
+    # evaluation in full (and pruning what its report does not use) never touches
+    folder = args.cassettes / args.host if scoped else args.cassettes
     store = Models(folder, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
     try:
         results = evaluate(
@@ -440,6 +448,7 @@ def _eval_llm(args: argparse.Namespace) -> int:
             samples=args.repeat,
             levels=levels,
             scoped=scoped,
+            define_success=defined,
         )
     except CassetteMissError as exc:
         store.save()
@@ -461,9 +470,9 @@ def _eval_llm(args: argparse.Namespace) -> int:
         dropped = store.prune()
         if dropped:
             print(f"dropped {dropped} recorded repl(ies) no prompt asks for any more")
-    default = "docs/llm-evaluation-scoped.md" if scoped else "docs/llm-evaluation.md"
+    default = f"docs/llm-evaluation-{args.host}.md" if scoped else "docs/llm-evaluation.md"
     output = args.output or Path(default)
-    runs = write(results, store.usage(), args.repeat, output, scoped=scoped)
+    runs = write(results, store.usage(), args.repeat, output, scoped=scoped, define_success=defined)
     live = sum(u["live calls"] for u in store.usage().values())
     print(f"wrote {output} and {runs} ({live:.0f} live call(s))")
     return 0

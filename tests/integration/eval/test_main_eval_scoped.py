@@ -1,8 +1,10 @@
 """The main evaluation's Level 3 on the scoped host (``docs/main-eval-scoped.md``),
 with fake models: the research and support tools serve their packs'
 capabilities, and an agent that uses the right tool gets the same results on
-either host."""
+either host. And the option defining "succeeded" (``docs/define-success.md``)."""
 
+from impetus.core.records import ModelReply
+from impetus.eval.llm.planner import DEFINED, SYSTEM
 from impetus.eval.llm.planner_runs import (
     LATENCY,
     PLANNER_SCENARIOS,
@@ -81,3 +83,42 @@ def test_the_scoped_report_counts_runs_and_the_agents_tasks() -> None:
     assert "| **All** |" in report
     assert "| Agent, per system |" in report
     assert "### Level 1" not in report
+
+
+class _Systems(FakeModelClient):
+    """A fake model that also keeps every system prompt it was given."""
+
+    def __init__(self) -> None:
+        super().__init__(reply=planner)
+        self.systems: list[str] = []
+
+    def complete(self, prompt: str, *, system: str = "") -> ModelReply:
+        self.systems.append(system)
+        return super().complete(prompt, system=system)
+
+
+def _systems(define_success: bool) -> set[str]:
+    [planned] = [p for p in PLANNER_SCENARIOS if p.scenario.name == "three runs, agreeing"]
+    model = _Systems()
+    PlannerSuite(
+        model_for=lambda planned, system, sample: model,
+        judge_for=lambda sample: FakeModelClient(reply=fair_judge),
+        scenarios=[planned],
+        scoped=True,
+        define_success=define_success,
+    ).run()
+    return set(model.systems)
+
+
+def test_succeeded_is_defined_in_the_prompt_only_when_asked() -> None:
+    assert _systems(False) == {SYSTEM}
+    assert _systems(True) == {SYSTEM + DEFINED}
+    assert "Set it to false only if you could not do the task." in DEFINED
+
+
+def test_the_defined_report_says_what_its_host_is() -> None:
+    result = Results(ModelName.parse("fake/fake-model-1"), planner=_suite(True))
+    report = render([result], {}, 1, scoped=True, define_success=True)
+    assert report.startswith('# LLM-based evaluation: Level 3 with "succeeded" defined')
+    assert "--host scoped-defined" in report
+    assert "| Agent, per system |" in report
