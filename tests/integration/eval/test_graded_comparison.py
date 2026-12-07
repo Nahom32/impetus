@@ -170,3 +170,20 @@ def test_the_held_out_regression_covers_every_policy_and_scenario() -> None:
         "research and support (R, S)",
     }
     assert regressions(rows, AS_IT_IS) == []  # nothing regresses against itself
+
+
+# ---------------------------------------------------------------------- report
+
+
+def test_the_report_states_the_bar_and_every_policy() -> None:
+    from impetus.eval.graded import evaluate, render
+
+    report = evaluate([0, 1], GRADED_POLICIES)
+    text = render(report, title="Graded selection: results", command="impetus eval --graded")
+    assert text.startswith("# Graded selection: results\n")
+    assert "**Graded wins on these seeds**" in text
+    for name in GRADED_POLICIES:
+        assert f"| {name} |" in text
+    assert render(report, title="t", command="c") == render(
+        evaluate([0, 1], GRADED_POLICIES), title="t", command="c"
+    )
