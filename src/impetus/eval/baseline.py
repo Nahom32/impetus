@@ -13,7 +13,9 @@ motives turn events into tasks, using the same skills and costs, but:
   a job still running on the cluster is started a second time.
 
 The queue lives in its own SQLite file, so it survives crashes like the
-agent's store does.
+agent's store does. ``ConcurrentQueue`` is the same queue with one change: it
+starts every queued task at once instead of one at a time
+(``docs/concurrent-baselines.md``).
 """
 
 import sqlite3
@@ -24,7 +26,15 @@ from impetus.core.budget import Allowance, Budget, Usage
 from impetus.core.clock import ManualClock
 from impetus.core.ids import GoalId, ObjectiveId, attempt_id
 from impetus.core.lifecycle import ClosureReason, GoalState
-from impetus.core.records import Event, EventKind, Evidence, Goal, Objective, OutcomeStatus
+from impetus.core.records import (
+    Event,
+    EventKind,
+    Evidence,
+    Goal,
+    Objective,
+    OutcomeStatus,
+    WakeOnAttempt,
+)
 from impetus.core.snapshot import Snapshot
 from impetus.eval.cluster import Environment
 from impetus.eval.systems import Activity, Delivery
@@ -52,6 +62,8 @@ CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 class QueueBaseline:
     name = "task queue"
+    running_state = GoalState.ACTIVE
+    """How a running task appears in the snapshot the motives read."""
 
     def __init__(
         self, config: Config, clock: ManualClock, cluster: Environment, path: Path
@@ -258,7 +270,7 @@ class QueueBaseline:
             estimated = codec.decode_usage(codec.loads(cost))
             state = {
                 "queued": GoalState.READY,
-                "running": GoalState.ACTIVE,
+                "running": self.running_state,
                 "done": GoalState.SATISFIED,
                 "failed": GoalState.CLOSED,
             }[status]
@@ -272,10 +284,11 @@ class QueueBaseline:
                 state=state,
                 evidence=tuple(codec.decode_evidence(e) for e in codec.loads(evidence)),
                 unlocks=frozenset(codec.loads(unlocks)),
-                allowance=Allowance(goal_id=gid, amount=estimated)
-                if state is GoalState.ACTIVE
-                else None,
+                allowance=Allowance(goal_id=gid, amount=estimated) if status == "running" else None,
                 attempts=attempts,
+                wake_conditions=(WakeOnAttempt(attempt_id(gid, attempts)),)
+                if state is GoalState.BLOCKED
+                else (),
                 closure_reason=ClosureReason.FAILED if state is GoalState.CLOSED else None,
             )
         return goals
@@ -293,6 +306,39 @@ class QueueBaseline:
         existing = codec.loads(row[0])
         existing += [codec.encode_evidence(e) for e in found]
         self.db.execute("UPDATE tasks SET evidence = ? WHERE seq = ?", (codec.dumps(existing), seq))
+
+
+class ConcurrentQueue(QueueBaseline):
+    """The task queue, starting every queued task as soon as it is queued.
+
+    Only concurrency changes: there is still no admission, no reservation for
+    running work, the same stop once spending reaches the limit (checked as
+    each task starts, against what finished jobs have cost), and the same
+    at-least-once restart, now of every task that was running.
+    """
+
+    name = "concurrent queue"
+    running_state = GoalState.BLOCKED
+    """Several tasks run at once, each waiting on its job: Blocked, as impetus
+    records a goal waiting on its own job, since only one goal can be Active."""
+
+    def _start_next(self) -> None:
+        while self._affordable():
+            row = self.db.execute(
+                "SELECT seq FROM tasks WHERE status = 'queued' ORDER BY seq LIMIT 1"
+            ).fetchone()
+            if row is None:
+                return
+            seq = row[0]
+            self.db.execute(
+                "UPDATE tasks SET status = 'running', attempts = attempts + 1 WHERE seq = ?",
+                (seq,),
+            )
+            goal = self._goals()[_goal_id(seq)]
+            assert goal.allowance is not None
+            self._cluster.executor.dispatch(
+                goal, goal.allowance, attempt_id(goal.id, goal.attempts)
+            )
 
 
 def _goal_id(seq: int) -> GoalId:

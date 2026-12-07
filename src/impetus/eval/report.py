@@ -12,14 +12,16 @@ from impetus.eval.baseline import QueueBaseline
 from impetus.eval.metrics import Metrics, measure
 from impetus.eval.scenario import Scenario
 from impetus.eval.scenarios import SUITE
-from impetus.eval.simulate import simulate
+from impetus.eval.simulate import Factory, simulate
 from impetus.eval.systems import ImpetusSystem
 
-SYSTEMS = (ImpetusSystem, QueueBaseline)
+SYSTEMS: tuple[Factory, ...] = (ImpetusSystem, QueueBaseline)
 
 
-def evaluate(scenarios: Sequence[Scenario] = SUITE) -> list[tuple[Scenario, list[Metrics]]]:
-    return [(s, [measure(simulate(s, system)) for system in SYSTEMS]) for s in scenarios]
+def evaluate(
+    scenarios: Sequence[Scenario] = SUITE, systems: Sequence[Factory] = SYSTEMS
+) -> list[tuple[Scenario, list[Metrics]]]:
+    return [(s, [measure(simulate(s, system)) for system in systems]) for s in scenarios]
 
 
 def duration(value: timedelta | None) -> str:

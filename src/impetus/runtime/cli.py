@@ -24,7 +24,7 @@ scenarios and writes a Markdown report (``--output docs/evaluation.md``).
 import argparse
 import sys
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -147,6 +147,12 @@ def _parser() -> argparse.ArgumentParser:
         "--third-workflow",
         action="store_true",
         help="run the lookahead rule's test on its third workflow (no model calls)",
+    )
+    evaluate.add_argument(
+        "--concurrent-baselines",
+        action="store_true",
+        help="run the main scenarios with a concurrent queue and FIFO on the shared executor,"
+        " in simulation and at Level 2 (replayed; docs/concurrent-baselines.md)",
     )
     evaluate.add_argument(
         "--milestone-domains",
@@ -422,6 +428,61 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
     return 0
 
 
+def _concurrent_baselines(args: argparse.Namespace) -> int:
+    from impetus.eval import concurrent  # only when evaluating
+    from impetus.eval.llm.cassette import CassetteMissError, Mode, RecordedModel
+    from impetus.eval.llm.report import ModelName, Models
+    from impetus.eval.llm.world import WorldSuite
+
+    if args.env_file is not None:
+        _load_env(args.env_file)
+    try:
+        names = args.model or ["asicloud/minimax/minimax-m3", "gemini/gemini-3.8-flash"]
+        models = [ModelName.parse(m) for m in names]
+        caps = _live_caps(args.max_live_tokens)
+    except ValueError as exc:
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 2
+    # its own cassettes, seeded from eval/cassettes/world-checked/, so pruning
+    # either never drops the other's replies
+    store = Models(
+        args.cassettes / "concurrent", Mode.RECORD if args.record else Mode.REPLAY, limits=caps
+    )
+    level2 = []
+
+    def model_for(name: ModelName) -> Callable[[object, int], RecordedModel]:
+        return lambda world, sample: store.model(name, sample)
+
+    try:
+        for name in models:
+            suite = WorldSuite(
+                model_for=model_for(name),
+                samples=args.repeat,
+                reask=True,
+                systems=concurrent.SYSTEMS,
+            )
+            suite.run()
+            level2.append(concurrent.Level2(str(name), suite))
+            store.save()
+    except CassetteMissError as exc:
+        store.save()
+        print(f"impetus: {exc}", file=sys.stderr)
+        return 1
+    if store.misses():
+        print(f"impetus: {store.misses()} repl(ies) were not recorded; run with --record")
+        return 1
+    if args.record:
+        dropped = store.prune()
+        if dropped:
+            print(f"dropped {dropped} recorded repl(ies) this run does not use")
+    output = args.output or Path("docs/concurrent-baselines-results.md")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(concurrent.render(concurrent.simulate(), level2, store.usage()))
+    live = sum(u["live calls"] for u in store.usage().values())
+    print(f"wrote {output} ({live:.0f} live call(s))")
+    return 0
+
+
 def _eval_llm(args: argparse.Namespace) -> int:
     from impetus.eval.llm.cassette import CassetteMissError, Mode
     from impetus.eval.llm.report import ModelName, Models, evaluate, write
@@ -508,6 +569,8 @@ def _eval_llm(args: argparse.Namespace) -> int:
 def _eval(args: argparse.Namespace) -> int:
     if args.plots is not None:
         return _plots(args)
+    if args.concurrent_baselines:
+        return _concurrent_baselines(args)
     if args.third_workflow or args.milestone_domains:
         from impetus.eval import milestone, third  # only when evaluating
 
