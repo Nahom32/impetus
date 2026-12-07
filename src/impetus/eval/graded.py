@@ -27,6 +27,7 @@ that its elapsed time is of its whole time (re-ramp included). A test checks
 every reconstructed end against when the cluster reported it.
 """
 
+import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -38,12 +39,13 @@ from impetus.core.ids import AttemptId, GoalId, ObjectiveId
 from impetus.core.lifecycle import GoalState
 from impetus.core.records import Decision, DecisionAction
 from impetus.core.snapshot import Snapshot
+from impetus.eval import fresh, goal_selection, milestone, third
 from impetus.eval.cluster import Environment, Execution
 from impetus.eval.metrics import measure
 from impetus.eval.principles import SWITCH_BACK_WINDOW, Switched, find_switches
 from impetus.eval.scenario import START
 from impetus.eval.simulate import Run, simulate
-from impetus.eval.stress import Generated, Piece
+from impetus.eval.stress import Generated, Piece, generate
 from impetus.eval.systems import ImpetusSystem
 from impetus.runtime.config import Config
 from impetus.runtime.loop import Step
@@ -333,3 +335,175 @@ def run_one(generated: Generated, policy: str, selection: Selection) -> Measured
     run = simulate(generated.scenario, factory)
     [system] = systems
     return measured(generated, policy, run, system.seen)
+
+
+# ----------------------------------------------------------------- comparison
+
+INFORMED_DISCRETE, INFORMED_GRADED = "discrete, informed", "graded, informed"
+CURRENT_DISCRETE, CURRENT_GRADED = "discrete, current inputs", "graded, current inputs"
+AS_IT_IS = "impetus as it is"
+BOOTSTRAP_RESAMPLES = 10_000
+BOOTSTRAP_SEED = 0
+FEWER_BY = 0.10
+"""The bar's margin: at least 10% fewer unwarranted switches."""
+
+COUNTED = (
+    "unwarranted",
+    "missed_deadlines",
+    "switches",
+    "switch_backs",
+    "missed_opportunities",
+    "credits",
+)
+"""Per-run measures that are summed and compared pairwise."""
+
+
+def evaluate_stress(
+    seeds: Sequence[int], policies: Mapping[str, Selection]
+) -> dict[str, list[Measured]]:
+    """Every policy on every seed's scenario, in seed order (so runs pair by index)."""
+    generated = [generate(seed) for seed in seeds]
+    return {
+        name: [run_one(g, name, selection) for g in generated]
+        for name, selection in policies.items()
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class Paired:
+    """``b`` against ``a`` on one measure, paired by seed."""
+
+    measure: str
+    a: str
+    b: str
+    total_a: float
+    total_b: float
+    mean_difference: float
+    """Mean over seeds of b's value minus a's."""
+    low: float
+    high: float
+    """The 95% bootstrap interval of the mean difference."""
+
+    @property
+    def excludes_zero(self) -> bool:
+        return self.high < 0 or self.low > 0
+
+
+def bootstrap(differences: Sequence[float]) -> tuple[float, float]:
+    """95% percentile interval of the mean, from ``BOOTSTRAP_RESAMPLES`` resamples
+    of the seeds (fixed resampling seed)."""
+    if not differences:
+        return (0.0, 0.0)
+    rng = random.Random(BOOTSTRAP_SEED)
+    n = len(differences)
+    means = sorted(
+        sum(differences[rng.randrange(n)] for _ in range(n)) / n for _ in range(BOOTSTRAP_RESAMPLES)
+    )
+    return means[int(0.025 * BOOTSTRAP_RESAMPLES)], means[int(0.975 * BOOTSTRAP_RESAMPLES) - 1]
+
+
+def paired(runs: Mapping[str, Sequence[Measured]], a: str, b: str, measure: str) -> Paired:
+    first, second = runs[a], runs[b]
+    assert [m.seed for m in first] == [m.seed for m in second], "runs must pair by seed"
+    values_a = [float(getattr(m, measure)) for m in first]
+    values_b = [float(getattr(m, measure)) for m in second]
+    differences = [y - x for x, y in zip(values_a, values_b, strict=True)]
+    low, high = bootstrap(differences)
+    mean = sum(differences) / len(differences) if differences else 0.0
+    return Paired(measure, a, b, sum(values_a), sum(values_b), mean, low, high)
+
+
+# ---------------------------------------------------- held-out regression
+
+
+@dataclass(frozen=True, slots=True)
+class HeldOut:
+    """One policy on one held-out scenario, as its workflow's harness measures it."""
+
+    workflow: str
+    scenario: str
+    policy: str
+    valid: bool
+    unwarranted: int
+    verdicts: Mapping[str, str]
+
+
+def held_out(policies: Mapping[str, Selection]) -> list[HeldOut]:
+    """Every policy on the 23 held-out scenarios, through each workflow's harness."""
+    rows = [
+        HeldOut("ops (H)", r.scenario, r.policy, r.valid, r.unwarranted, r.verdicts)
+        for r in goal_selection.evaluate(policies=policies)
+    ]
+    rows += [
+        HeldOut("editorial (G)", r.scenario, r.policy, r.valid, r.unwarranted, r.verdicts)
+        for r in fresh.evaluate(policies=policies)
+    ]
+    rows += [
+        HeldOut("casework (C)", r.scenario, r.policy, r.valid, r.unwarranted, r.verdicts)
+        for r in third.evaluate(policies=policies)
+    ]
+    rows += [
+        HeldOut(
+            "research and support (R, S)",
+            o.result.scenario,
+            o.result.policy,
+            o.result.valid,
+            o.result.unwarranted,
+            o.result.verdicts,
+        )
+        for o in milestone.evaluate(policies=policies)
+    ]
+    return rows
+
+
+def regressions(rows: Sequence[HeldOut], policy: str, against: str = AS_IT_IS) -> list[str]:
+    """Where ``policy`` loses a valid run, or misses a deadline (an expired
+    objective), that ``against`` does not, on the held-out scenarios."""
+    base = {(r.workflow, r.scenario): r for r in rows if r.policy == against}
+    found = []
+    for r in rows:
+        if r.policy != policy:
+            continue
+        other = base[(r.workflow, r.scenario)]
+        if other.valid and not r.valid:
+            found.append(f"{r.scenario}: valid under {against}, not under {policy}")
+        for objective, verdict in r.verdicts.items():
+            if "expired" in verdict and "expired" not in other.verdicts.get(objective, ""):
+                found.append(f"{r.scenario}: {objective} expired under {policy} only")
+    return found
+
+
+# -------------------------------------------------------------------- the bar
+
+
+@dataclass(frozen=True, slots=True)
+class Bar:
+    """The pre-registered bar for "graded wins" on one set of seeds."""
+
+    unwarranted: Paired
+    """Graded informed against discrete informed."""
+    missed: Paired
+    fewer_by: float
+    """How much fewer unwarranted switches, as a share of discrete informed's."""
+    regressions: tuple[str, ...]
+    """Held-out regressions of graded informed against impetus as it is."""
+
+    @property
+    def fewer_enough(self) -> bool:
+        return self.fewer_by >= FEWER_BY and self.unwarranted.high < 0
+
+    @property
+    def no_more_missed(self) -> bool:
+        return self.missed.total_b <= self.missed.total_a
+
+    @property
+    def holds(self) -> bool:
+        return self.fewer_enough and self.no_more_missed and not self.regressions
+
+
+def bar(runs: Mapping[str, Sequence[Measured]], rows: Sequence[HeldOut]) -> Bar:
+    unwarranted = paired(runs, INFORMED_DISCRETE, INFORMED_GRADED, "unwarranted")
+    missed = paired(runs, INFORMED_DISCRETE, INFORMED_GRADED, "missed_deadlines")
+    base = unwarranted.total_a
+    fewer = (base - unwarranted.total_b) / base if base else 0.0
+    return Bar(unwarranted, missed, fewer, tuple(regressions(rows, INFORMED_GRADED)))
