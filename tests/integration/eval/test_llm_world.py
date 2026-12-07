@@ -2,10 +2,19 @@
 results, and an unreliable one is caught as malformed or contradictory."""
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from impetus.eval.baseline import QueueBaseline
-from impetus.eval.llm.world import WORLDS, ModelWorld, WorldScenario, WorldSuite, run_world
+from impetus.eval.llm.report import ModelName, Results, raw, render
+from impetus.eval.llm.world import (
+    MAX_REASKS,
+    WORLDS,
+    ModelWorld,
+    WorldScenario,
+    WorldSuite,
+    run_world,
+)
 from impetus.eval.metrics import measure
 from impetus.eval.simulate import simulate
 from impetus.eval.systems import ImpetusSystem
@@ -116,3 +125,71 @@ def test_a_world_that_contradicts_its_facts_is_caught() -> None:
     )
     simulated("run explainer B")
     assert simulated.contradictions() == ["explainer B reported ['split-1']; the facts say split-2"]
+
+
+def _stubborn_b(corrects: bool) -> Callable[[str], str]:
+    """A world that reports B on split-1, as the recorded models did; if
+    ``corrects``, it follows its facts once told what the reply contradicts."""
+
+    def reply(prompt: str) -> str:
+        if "The job: run explainer B" in prompt and not (
+            corrects and "contradicts the facts" in prompt
+        ):
+            return json.dumps(
+                {"succeeded": True, "summary": "B done", "data": {"eval_split": "split-1"}}
+            )
+        return faithful(prompt.split("\n\nYour reply: ", 1)[0])
+
+    return reply
+
+
+def test_a_world_is_not_re_asked_by_default() -> None:
+    world = WORLDS[1]
+    model = FakeModelClient(reply=_stubborn_b(corrects=True))
+    simulated = ModelWorld(model, world.facts, world.scenario.script, world.splits)
+    simulated("run explainer B")
+    assert len(model.calls) == 1
+    assert simulated.reasks == []
+
+
+def test_a_re_asked_world_that_corrects_itself_plays_the_worked_example_as_scripted() -> None:
+    world = WORLDS[1]  # the worked example: B really used split-2
+    model = FakeModelClient(reply=_stubborn_b(corrects=True))
+    run = run_world(world, "impetus", model, 0, reask=True)
+    scripted = measure(simulate(world.scenario, ImpetusSystem))
+    assert (run.metrics.delivery, run.metrics.valid, run.metrics.calls) == (
+        scripted.delivery,
+        scripted.valid,
+        scripted.calls,
+    )
+    assert run.contradictions == ()
+    assert run.reasks == 1
+    [reasked] = [p for p in model.calls if "contradicts the facts" in p]
+    assert "the facts say explainer B was evaluated on split-2, not split-1" in reasked
+
+
+def test_a_world_that_will_not_agree_is_re_asked_twice_and_still_caught() -> None:
+    world = WORLDS[1]
+    model = FakeModelClient(reply=_stubborn_b(corrects=False))
+    simulated = ModelWorld(model, world.facts, world.scenario.script, world.splits, reask=True)
+    spec = simulated("run explainer B")
+    assert spec.data == {"eval_split": "split-1"}  # the last reply is used
+    assert len(model.calls) == 1 + MAX_REASKS
+    assert len(simulated.reasks) == MAX_REASKS
+    assert simulated.contradictions() == ["explainer B reported ['split-1']; the facts say split-2"]
+
+
+def test_the_checked_world_report_counts_re_asks_and_deliveries() -> None:
+    level = WorldSuite(
+        model_for=lambda world, sample: FakeModelClient(reply=_stubborn_b(corrects=True)),
+        worlds=[WORLDS[1]],
+        reask=True,
+    )
+    level.run()
+    result = Results(ModelName.parse("fake/fake-model-1"), world=level)
+    report = render([result], {}, 1, world_checked=True)
+    assert report.startswith("# LLM-based evaluation: Level 2 with the world re-asked")
+    assert "| Re-asks |" in report
+    assert "| Deliveries | impetus | task queue |" in report
+    assert raw([result], world_checked=True)["fake/fake-model-1"]["world"][0]["reasks"] == 1
+    assert "reasks" not in raw([result])["fake/fake-model-1"]["world"][0]
