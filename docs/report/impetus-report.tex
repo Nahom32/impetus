@@ -103,7 +103,8 @@ pre-registered experiment on a held-out workflow then gives every policy the sam
 executor, so that only goal selection differs: \impetus{} was valid in 5 of 5
 scenarios where two objectives compete, against 4 for a preemptive deadline
 scheduler and 1 for FIFO, at the lowest cost per valid delivery, and the result
-replicated with both models simulating the world and with Gemini doing the work.
+replicated with both models simulating the world and, once the agent host
+offered each task only its own tools, with both models doing the work.
 It tied the scheduler where interrupting was clearly right, and won by stopping
 work that had become worthless and by stating what the budget could not cover. A
 declared variant that switches on deadline slack only when a deadline is threatened
@@ -580,7 +581,10 @@ sample, and consistency checks flag worlds that contradict their facts.
 a tool-using loop in which the model emits one JSON action per turn, calling
 sandboxed tools backed by the scenario's ground truth. Each tool takes simulated
 time and costs what the scenario specifies, and the host refuses calls that would
-exceed the task's allowance. The same host serves both systems; only the choice
+exceed the task's allowance. An option, used only where stated, \emph{scopes}
+the host: each task is offered only the tools serving its capability, and an
+unreadable reply is answered with a request for one JSON action rather than
+failing the task. The same host serves both systems; only the choice
 of the next task differs. Success is decided by the domain's checks or, where
 they cannot decide (a partial delivery), by a judge model
 \cite{zheng2023judging} that receives the objective, the ground truth, the
@@ -1003,7 +1007,7 @@ in-context agent baseline was not run. Recording used about 0.69M live tokens.
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/goal-selection.pdf}
-\caption{Goal selection on a shared executor, in simulation and with language models. Left: runs with both objectives valid (5 scenarios in simulation; 5 scenarios $\times$ 3 samples with models). Right: credits spent per valid run; bars are capped at 12 for legibility and labelled with their value.}
+\caption{Goal selection on a shared executor, in simulation and with language models (Level~3 on the host as first run; on the scoped host, MiniMax's Level~3 matches Gemini's, \cref{tab:scoped}). Left: runs with both objectives valid (5 scenarios in simulation; 5 scenarios $\times$ 3 samples with models). Right: credits spent per valid run; bars are capped at 12 for legibility and labelled with their value.}
 \label{fig:selection}
 \end{figure*}
 
@@ -1024,6 +1028,48 @@ policies: no goal-selection policy can compensate for an agent that cannot
 perform the work it is given. Recording also exposed a defect in our Level~3
 harness, which credited time an agent spent on the wrong tool as progress on a
 paused task; it was fixed before the results reported here.
+
+\paragraph{A scoped host.} Replaying MiniMax's runs showed where its agent
+failed. The host offered every tool in the domain for every task, and the
+agent often called a cheap unrelated one first (``I'll check the checkout
+health first''); a task's allowance covers its own work, so the task's own
+tool was then refused, 78 times out of 117 refusals under \impetus{}. And a
+single unreadable reply (prose without an action, an empty reply, or broken
+JSON) failed the task at once, ending about half the failed tasks. We
+pre-registered a host that does what a harness would do anyway (it scopes
+tools to the task's capability and asks again when a reply cannot be read),
+with predictions, and recorded Level~3 again with both models, three samples
+each, about 0.6M live tokens; with the options off, every earlier result
+replays unchanged. Every prediction held (\cref{tab:scoped}). MiniMax's agent
+called no other task's tool and failed no task; its 14 unreadable replies under
+\impetus{} were each recovered by one reprompt. With both models the outcome
+now reproduces the simulation exactly, scenario by scenario: \impetus{} valid
+in 15 of 15, the scheduler in 12, FIFO in 3, at the same costs. With MiniMax
+doing the work, \impetus{} switched at the alert in every run of H1 and H3--H5,
+resumed every paused task from its checkpoint, kept every objective within
+budget, and in H5 stated the missing root-cause analysis, judged right in every
+sample. MiniMax's earlier failures therefore came from the host, not from its
+ability to do each task.
+
+\begin{table}[t]
+\centering\small
+\caption{Level~3 with MiniMax~M3, on the host as first run and on the scoped host (three samples of five scenarios). Gemini~3.8~Flash on the scoped host matches the second column. Agent figures are under \impetus{}.}
+\label{tab:scoped}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}X cc@{}}
+\toprule
+ & As run & Scoped \\
+\midrule
+\impetus{} valid & 2/15 & \textbf{15/15} \\
+Scheduler valid & 2/15 & 12/15 \\
+FIFO valid & 0/15 & 3/15 \\
+\midrule
+Failed tasks & 45/158 & 0/132 \\
+Calls to another task's tool & 112/207 & 0/132 \\
+Calls refused (allowance) & 117 & 1 \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{Strict switching on a fresh workflow}
 \label{sec:fresh}
@@ -1338,7 +1384,11 @@ through the system, including goals woken by background jobs.
 interpretation (Gemini more precise, MiniMax with higher recall on original
 messages) and in cost (Gemini used roughly half the tokens in most planner
 scenarios), yet the control-level outcomes were nearly identical. Choosing what to
-work on is separable from the model's competence at doing it.
+work on is separable from the model's competence at doing it. Where the models
+did differ, at Level~3 of the goal-selection experiment, the difference lay in
+the host: offered only each task's own tools, MiniMax's agent did the work as
+Gemini's did. How a harness presents a task is part of what the model can do
+with it \cite{zhong2026harness}.
 
 \paragraph{Interpretation bounds the pipeline.} Both models misread noisy messages
 half of the time. Since arbitration can only be as good as the facts motives act
@@ -1362,9 +1412,10 @@ on, improving interpretation is likely to yield more than refining ranking.
   objectives; and eight more with competing objectives in the original two
   domains. Each workflow is small, and two were rerun after fixes to defects
   their first run exposed.
-  \item \textbf{Agent competence at Level~3.} With MiniMax~M3 doing the work, the
-  goal-selection experiment produced too few valid runs to compare policies;
-  only one model's agent was competent enough for that comparison.
+  \item \textbf{The Level~3 host.} With MiniMax~M3 doing the work, the
+  goal-selection experiment needed a scoped host, which offers each task only
+  its own tools, to produce enough valid runs; the main evaluation's Level~3
+  (\cref{sec:results}) still runs on the host as first run.
   \item \textbf{Switching rules.} The default, switching on less slack,
   never missed a deadline in twenty-three held-out scenarios but made seven
   unwarranted switches; no rule tested both avoids those and meets every
@@ -1387,7 +1438,9 @@ nearly doubled the success of a language-model agent doing the work (16 and 18 o
 18 against 9 of 18). With execution itself held equal, explicit goal selection
 still delivered validly in more scenarios than a preemptive deadline scheduler
 and FIFO (5 against 4 and 1), at the lowest cost, by stopping work that had
-become worthless and stating what the budget could not cover. Its one
+become worthless and stating what the budget could not cover; with a host that
+offers each task only its own tools, that result held with both models doing
+the work. Its one
 unwarranted interruption led to two stricter switching rules, each tested on a
 workflow that had not shaped it, and each missed deadlines there; the original,
 eager rule, valid in all twenty-three held-out scenarios, including the
@@ -1442,6 +1495,12 @@ uv run impetus eval --goal-selection --llm \
     --model gemini/gemini-3.8-flash \
     --judge asicloud/minimax/minimax-m3 \
     --output docs/goal-selection-live.md
+uv run impetus eval --goal-selection --llm \
+    --host scoped --repeat 3 --levels 3 \
+    --model asicloud/minimax/minimax-m3 \
+    --model gemini/gemini-3.8-flash \
+    --judge asicloud/minimax/minimax-m3 \
+    --output docs/goal-selection-live-scoped.md
 uv run impetus eval --goal-selection --variants \
     --output docs/goal-selection-variant.md
 uv run impetus eval --fresh-workflow \
@@ -1464,6 +1523,9 @@ requires the \code{openai} and \code{gemini} extras; drawing the figures require
 \code{docs/llm-evaluation-runs.json} and recorded replies in
 \code{eval/cassettes/}; the goal-selection experiment's are in
 \code{docs/goal-selection-live-runs.json} and \code{eval/cassettes/goal-selection/},
+and on the scoped host in \code{docs/goal-selection-live-scoped-runs.json} and
+\code{eval/cassettes/goal-selection-scoped/}, with its pre-registration in
+\code{docs/level3-host.md},
 and its pre-registration, with every amendment and both simulation runs, in
 \code{docs/goal-selection-experiment.md}; the fresh workflow's, with its
 declared fix, in \code{docs/strict-switching-confirmation.md}; and the third
