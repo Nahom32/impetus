@@ -32,6 +32,8 @@ class Option:
     unlocks: int = 0
     cost: float = 1.0
     consequence: str = "no deadline"
+    step: float = 0
+    """Minutes the work itself takes."""
     budget: Budget = field(default_factory=lambda: Budget(limit=Usage(gpu_hours=10)))
 
     def assessed(self) -> Assessed:
@@ -47,7 +49,7 @@ class Option:
         slack = None if self.slack is None else timedelta(minutes=self.slack)
         return Assessed(
             Verdict(Candidate(obj, proposal=work), work.estimated_cost),
-            Urgency(self.threat, slack, self.consequence),
+            Urgency(self.threat, slack, self.consequence, timedelta(minutes=self.step)),
         )
 
 

@@ -36,6 +36,8 @@ class Urgency:
     slack: timedelta | None
     """Time left before the deadline after the work is done; None without a deadline."""
     consequence: str
+    step: timedelta = timedelta(0)
+    """How long the work itself is estimated to take, read from its cost."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,17 +56,18 @@ class UrgencyEstimator:
     ) -> Urgency:
         """How urgent work costing ``cost`` is. With ``remaining``, the work the
         objective has left in all, slack is judged against whichever is longer."""
+        step = timedelta(minutes=cost[self.duration_resource])
         if objective.deadline is None:
-            return Urgency(Threat.NONE, None, "no deadline")
+            return Urgency(Threat.NONE, None, "no deadline", step)
         left = objective.deadline - now
-        duration = timedelta(minutes=cost[self.duration_resource])
+        duration = step
         if remaining is not None and remaining > duration:
             duration = remaining
         slack = left - duration
         if not duration:
             if left <= self.margin:
-                return Urgency(Threat.THREATENED, slack, f"is due in {span(left)}")
-            return Urgency(Threat.NONE, slack, f"{span(left)} to the deadline")
+                return Urgency(Threat.THREATENED, slack, f"is due in {span(left)}", step)
+            return Urgency(Threat.NONE, slack, f"{span(left)} to the deadline", step)
         takes = f"takes {span(duration)}"
         if slack < timedelta(0):
             return Urgency(
@@ -72,6 +75,7 @@ class UrgencyEstimator:
                 slack,
                 f"{takes} but only {span(left)} remain before the deadline;"
                 " it cannot finish in time",
+                step,
             )
         if slack <= self.margin:
             return Urgency(
@@ -79,8 +83,9 @@ class UrgencyEstimator:
                 slack,
                 f"{takes} and the deadline is in {span(left)};"
                 f" delaying it by more than {span(slack)} jeopardizes delivery",
+                step,
             )
-        return Urgency(Threat.NONE, slack, f"{takes}, {span(left)} to the deadline")
+        return Urgency(Threat.NONE, slack, f"{takes}, {span(left)} to the deadline", step)
 
 
 def span(delta: timedelta) -> str:

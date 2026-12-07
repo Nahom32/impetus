@@ -94,6 +94,13 @@ def test_an_empty_configuration_has_defaults() -> None:
     assert config.domain is None
     assert config.simulated_time is None
     assert config.interpretation == {}
+    assert config.switch_margin is None
+
+
+@pytest.mark.parametrize("minutes", [0, 45, 12.5])
+def test_the_switch_margin_is_read_in_minutes(minutes: float) -> None:
+    config = parse({"agent": {"switch_margin_minutes": minutes}})
+    assert config.switch_margin == timedelta(minutes=minutes)
 
 
 def objective(**overrides: Any) -> dict[str, Any]:
@@ -108,6 +115,11 @@ def objective(**overrides: Any) -> dict[str, Any]:
         ({"agent": {"max_attempts": "3"}}, "agent.max_attempts must be a whole number"),
         ({"agent": {"simulated_time": "2026-01-01T12:00:00"}}, "with a UTC offset"),
         ({"agent": {"simulated_time": "noon"}}, "must be a date and time"),
+        ({"agent": {"switch_margin_minutes": -5}}, "switch_margin_minutes must be a non-negative"),
+        (
+            {"agent": {"switch_margin_minutes": "30"}},
+            "switch_margin_minutes must be a non-negative",
+        ),
         ({"objectives": [{"id": "o"}]}, r"objectives\[0\].outcome is required"),
         ({"objectives": [objective(budget={"usd": -1})]}, "non-negative numbers"),
         ({"objectives": [objective(authority="boss")]}, "must be one of user, policy"),

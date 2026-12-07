@@ -96,3 +96,10 @@ def test_remaining_work_shorter_than_the_step_changes_nothing() -> None:
     step = Usage(minutes=60)
     shorter = ESTIMATOR.estimate(due_in(120), step, NOW, remaining=timedelta(minutes=10))
     assert shorter == ESTIMATOR.estimate(due_in(120), step, NOW)
+
+
+def test_urgency_records_the_step_on_its_own() -> None:
+    step = Usage(minutes=60)
+    assert ESTIMATOR.estimate(objective(), step, NOW).step == timedelta(minutes=60)
+    whole = ESTIMATOR.estimate(due_in(120), step, NOW, remaining=timedelta(minutes=105))
+    assert whole.step == timedelta(minutes=60)

@@ -13,6 +13,7 @@ Example::
     store = "impetus.db"
     max_attempts = 3
     deadline_warning_minutes = 30
+    switch_margin_minutes = 30  # optional; unset, less slack alone interrupts
 
     [[objectives]]
     id = "obj_compare"
@@ -112,6 +113,10 @@ class Config:
     max_attempts: int = 3
     max_rounds: int = 3
     deadline_warning: timedelta = timedelta(minutes=30)
+    switch_margin: timedelta | None = None
+    """If set, less slack alone interrupts the active goal only if waiting for
+    it would leave the challenger this much slack or less (see
+    ``arbiter.switching``). Unset, less slack alone interrupts."""
     simulated_time: datetime | None = None
     """If set, the agent runs on a simulated clock starting here instead of the wall clock."""
     interpretation: Mapping[str, Any] = field(default_factory=dict)
@@ -148,6 +153,11 @@ def parse(data: Mapping[str, Any], *, base: Path = Path()) -> Config:
         max_attempts=agent.integer("max_attempts", 3, minimum=1),
         max_rounds=agent.integer("max_rounds", 3, minimum=1),
         deadline_warning=timedelta(minutes=agent.number("deadline_warning_minutes", 30)),
+        switch_margin=(
+            timedelta(minutes=agent.number("switch_margin_minutes", 0))
+            if "switch_margin_minutes" in agent.raw
+            else None
+        ),
         simulated_time=agent.time("simulated_time"),
         interpretation=root.table("interpretation").raw,
         model=root.table("model").raw if "model" in data else None,
