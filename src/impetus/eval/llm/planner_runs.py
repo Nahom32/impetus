@@ -7,6 +7,7 @@ agent chose. Both systems drive the same agent and model; the judge decides
 success where the domain's checks cannot.
 """
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -72,6 +73,7 @@ def research_tools(splits: Mapping[str, str], latency: Mapping[str, int]) -> lis
             run_time,
             RUN,
             run,
+            capabilities=frozenset({"run_explainer", "extend_comparison"}),
         ),
         Tool(
             "rerun_explainer",
@@ -79,6 +81,7 @@ def research_tools(splits: Mapping[str, str], latency: Mapping[str, int]) -> lis
             _minutes(60),
             RUN,
             rerun,
+            capabilities=frozenset({"rerun_explainer"}),
         ),
         Tool(
             "check_splits",
@@ -86,9 +89,15 @@ def research_tools(splits: Mapping[str, str], latency: Mapping[str, int]) -> lis
             _minutes(30),
             Usage(),
             check,
+            capabilities=frozenset({"validate"}),
         ),
         Tool(
-            "search_papers", 'Search papers: args {"query": "..."}.', _minutes(10), Usage(), search
+            "search_papers",
+            'Search papers: args {"query": "..."}.',
+            _minutes(10),
+            Usage(),
+            search,
+            capabilities=frozenset({"paper_search"}),
         ),
     ]
 
@@ -122,9 +131,15 @@ def support_tools(*, known_issue: bool, conclusive: bool) -> list[Tool]:
             _minutes(180),
             credit,
             logs,
+            capabilities=frozenset({"request_logs"}),
         ),
         Tool(
-            "search_kb", 'Search known issues: args {"symptoms": "..."}.', _minutes(10), credit, kb
+            "search_kb",
+            'Search known issues: args {"symptoms": "..."}.',
+            _minutes(10),
+            credit,
+            kb,
+            capabilities=frozenset({"kb_search"}),
         ),
         Tool(
             "analyze_logs",
@@ -132,6 +147,7 @@ def support_tools(*, known_issue: bool, conclusive: bool) -> list[Tool]:
             _minutes(60),
             Usage(credits=4),
             analyse,
+            capabilities=frozenset({"analyze_logs"}),
         ),
         Tool(
             "reproduce",
@@ -139,9 +155,15 @@ def support_tools(*, known_issue: bool, conclusive: bool) -> list[Tool]:
             _minutes(120),
             Usage(credits=15),
             reproduce,
+            capabilities=frozenset({"reproduce_issue"}),
         ),
         Tool(
-            "reply", 'Reply to the customer: args {"message": "..."}.', _minutes(15), credit, reply
+            "reply",
+            'Reply to the customer: args {"message": "..."}.',
+            _minutes(15),
+            credit,
+            reply,
+            capabilities=frozenset({"reply_customer"}),
         ),
         Tool(
             "file_feature_request",
@@ -149,6 +171,7 @@ def support_tools(*, known_issue: bool, conclusive: bool) -> list[Tool]:
             _minutes(15),
             credit,
             feature,
+            capabilities=frozenset({"file_feature_request"}),
         ),
     ]
 
@@ -220,12 +243,21 @@ def _budget(limit: Mapping[str, float], used: Mapping[str, float], tools: Sequen
 
 
 def run_planner(
-    planned: PlannerScenario, system: str, model: ModelClient, judge_model: ModelClient, sample: int
+    planned: PlannerScenario,
+    system: str,
+    model: ModelClient,
+    judge_model: ModelClient,
+    sample: int,
+    *,
+    scoped: bool = False,
+    agent: Counter[str] | None = None,
 ) -> PlannerRun:
+    """One run. ``scoped`` puts the agent on the scoped host
+    (``docs/main-eval-scoped.md``); ``agent`` collects how it did its tasks."""
     workshops: list[Workshop] = []
 
     def environment(clock: ManualClock) -> Workshop:
-        workshops.append(Workshop(clock, model, planned.tools()))
+        workshops.append(Workshop(clock, model, planned.tools(), scoped=scoped, reprompt=scoped))
         return workshops[-1]
 
     before = _tokens(model)
@@ -249,6 +281,8 @@ def run_planner(
             unresolved=run.delivery.unresolved,
             budget=_budget(run.limit, metrics.used, planned.tools()),
         )
+    if agent is not None:
+        agent.update(workshop.agent_counts())
     per_attempt: dict[str, int] = {}
     for call in workshop.host.calls:
         per_attempt[call.attempt_id] = per_attempt.get(call.attempt_id, 0) + 1
@@ -274,7 +308,11 @@ class PlannerSuite:
     judge_for: Callable[[int], ModelClient]
     scenarios: Sequence[PlannerScenario] = PLANNER_SCENARIOS
     samples: int = 1
+    scoped: bool = False
+    """On the scoped host (``docs/main-eval-scoped.md``)."""
     runs: list[PlannerRun] = field(default_factory=list)
+    agent: dict[str, Counter[str]] = field(default_factory=dict)
+    """How the agent did its tasks, summed per system."""
 
     def run(self) -> list[PlannerRun]:
         for planned in self.scenarios:
@@ -282,7 +320,17 @@ class PlannerSuite:
                 judge_model = self.judge_for(sample)
                 for system in SYSTEMS:
                     model = self.model_for(planned, system, sample)
-                    self.runs.append(run_planner(planned, system, model, judge_model, sample))
+                    self.runs.append(
+                        run_planner(
+                            planned,
+                            system,
+                            model,
+                            judge_model,
+                            sample,
+                            scoped=self.scoped,
+                            agent=self.agent.setdefault(system, Counter()),
+                        )
+                    )
         return self.runs
 
     def summary(self) -> dict[tuple[str, str], dict[str, Spread]]:

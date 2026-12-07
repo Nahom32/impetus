@@ -104,7 +104,7 @@ def ops_tools(scenario: Scenario) -> list[Tool]:
             spec.latency,
             credits,
             lambda args: dict(result),
-            capability=capability or name,
+            capabilities=frozenset({capability or name}),
         )
 
     made = [

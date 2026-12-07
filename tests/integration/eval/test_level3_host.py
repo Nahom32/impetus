@@ -29,7 +29,7 @@ def _tool(name: str, capability: str | None) -> Tool:
         timedelta(minutes=10),
         Usage(credits=1),
         lambda args: {"done": name},
-        capability=capability,
+        capabilities=frozenset() if capability is None else frozenset({capability}),
     )
 
 
@@ -131,10 +131,10 @@ def test_reprompting_still_ends_after_the_last_turn() -> None:
 def test_the_ops_tools_serve_the_ops_packs_capabilities() -> None:
     skills = {s.name for s in build_parts(parse(H5.config)).domain.skills}  # type: ignore[union-attr]
     tools = ops_tools(H5)
-    assert {t.capability for t in tools} == skills
-    assert {t.name: t.capability for t in tools if t.name != t.capability} == {
-        "rollback": "mitigate",
-        "check_health": "verify",
+    assert set().union(*(t.capabilities for t in tools)) == skills
+    assert {t.name: t.capabilities for t in tools if t.capabilities != {t.name}} == {
+        "rollback": {"mitigate"},
+        "check_health": {"verify"},
     }
 
 
