@@ -149,6 +149,12 @@ def _parser() -> argparse.ArgumentParser:
         help="run the lookahead rule's test on its third workflow (no model calls)",
     )
     evaluate.add_argument(
+        "--principles",
+        action="store_true",
+        help="check MetaMo's five principles on impetus over the main suite and the held-out"
+        " workflows (no model calls)",
+    )
+    evaluate.add_argument(
         "--concurrent-baselines",
         action="store_true",
         help="run the main scenarios with a concurrent queue and FIFO on the shared executor,"
@@ -571,6 +577,14 @@ def _eval(args: argparse.Namespace) -> int:
         return _plots(args)
     if args.concurrent_baselines:
         return _concurrent_baselines(args)
+    if args.principles:
+        from impetus.eval import principles  # only when evaluating
+
+        output = args.output or Path("docs/principles-results.md")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(principles.render(principles.evaluate()))
+        print(f"wrote {output}")
+        return 0
     if args.third_workflow or args.milestone_domains:
         from impetus.eval import milestone, third  # only when evaluating
 
