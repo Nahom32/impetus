@@ -246,10 +246,16 @@ class WorldRun:
 
 
 def run_world(
-    world: WorldScenario, system: str, model: ModelClient, sample: int, *, reask: bool = False
+    world: WorldScenario,
+    system: str,
+    model: ModelClient,
+    sample: int,
+    *,
+    reask: bool = False,
+    systems: Mapping[str, Factory] = SYSTEMS,
 ) -> WorldRun:
     simulated = ModelWorld(model, world.facts, world.scenario.script, world.splits, reask=reask)
-    run: Run = simulate(replace(world.scenario, script=simulated), SYSTEMS[system])
+    run: Run = simulate(replace(world.scenario, script=simulated), systems[system])
     return WorldRun(
         scenario=world.scenario.name,
         system=system,
@@ -270,14 +276,20 @@ class WorldSuite:
     samples: int = 1
     reask: bool = False
     """Re-ask a world that contradicts its facts (``docs/world-checked.md``)."""
+    systems: Mapping[str, Factory] = field(default_factory=lambda: dict(SYSTEMS))
+    """The systems to run, by the name each is reported under."""
     runs: list[WorldRun] = field(default_factory=list)
 
     def run(self) -> list[WorldRun]:
         for world in self.worlds:
             for sample in range(self.samples):
                 model = self.model_for(world, sample)
-                for system in SYSTEMS:
-                    self.runs.append(run_world(world, system, model, sample, reask=self.reask))
+                for system in self.systems:
+                    self.runs.append(
+                        run_world(
+                            world, system, model, sample, reask=self.reask, systems=self.systems
+                        )
+                    )
         return self.runs
 
     def summary(self) -> dict[tuple[str, str], dict[str, Spread]]:

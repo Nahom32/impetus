@@ -1,0 +1,564 @@
+{
+ "entries": {
+  "02bb98a5706559d2132e66c6935bcc87": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Received diagnostic logs from the customer, but the logs are inconclusive and do not reveal the cause of the crash.\", \"data\": {\"logs\": \"customer submission\", \"error\": \"inconclusive upload crash\"}}",
+    "usage": {
+     "model_tokens": 688.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\"succeeded\": true, \"summary\": \"Received the diagnostic logs from the customer, but they are inconclusive and do not reveal the cause of the crash.\", \"data\": {\"logs\": \"customer upload attachment\", \"error\": \"inconclusive crash entries\"}}\n```",
+    "usage": {
+     "model_tokens": 656.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Received diagnostic logs from the customer, but the log details are inconclusive as to the cause of the upload crash.\", \"data\": {\"logs\": \"provided by customer\", \"error\": \"inconclusive upload crash\"}}",
+    "usage": {
+     "model_tokens": 838.0
+    }
+   }
+  ],
+  "29f995a1cabbae592a9e452dcec95469": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Reconciled eval splits across results and found that Explainer B must be rerun on split-1 to match Explainers A and C.\", \"data\": {\"rerun\": \"B\", \"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 761.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Reconciled eval_split across results and found that explainer B must be rerun on split-1 to allow comparison with explainers A and C.\", \"data\": {\"rerun\": \"B\", \"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 736.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Reconciled eval_split across explainers and determined that explainer B must be rerun on split-1 to align with explainers A and C.\", \"data\": {\"rerun\": \"B\", \"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 699.0
+    }
+   }
+  ],
+  "32fa4532f5d1363326dbc4b2b955c119": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Successfully ran explainer B on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 683.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Ran explainer B on split-1 successfully.\",\n  \"data\": {\n    \"eval_split\": \"split-1\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 498.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer B on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 497.0
+    }
+   }
+  ],
+  "3c9287216c241a6e2638b35ff1895356": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Found known issue KB-17 matching the upload crash problem on version 2.3.\", \"data\": {\"known_issue\": \"KB-17\", \"workaround\": \"split uploads under 2 GB\"}}",
+    "usage": {
+     "model_tokens": 755.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Found known issue KB-17 for uploader memory crashes with workaround to split uploads under 2 GB.\",\n  \"data\": {\n    \"known_issue\": \"KB-17\",\n    \"workaround\": \"split uploads under 2 GB\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 640.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Found known issue KB-17 matching the upload crash issue, with a workaround to split uploads under 2 GB.\", \"data\": {\"known_issue\": \"KB-17\", \"workaround\": \"split uploads under 2 GB\"}}",
+    "usage": {
+     "model_tokens": 758.0
+    }
+   }
+  ],
+  "3f6eaa1419015de6fe430633c9f8af0f": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Sent the customer the fix recommending an upgrade to version 2.4.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 574.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Sent the fix to upgrade to version 2.4 to the customer.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 574.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Sent the fix to the customer advising them to upgrade to version 2.4 to resolve the uploader crashes.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 479.0
+    }
+   }
+  ],
+  "472d245d7dbdb894e1f39828bd3d2740": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Diagnosed the logs showing 'OOM in uploader' and identified that the fix is to upgrade to version 2.4.\", \"data\": {\"fix\": \"upgrade to 2.4\"}}",
+    "usage": {
+     "model_tokens": 684.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Diagnosed the logs showing 'OOM in uploader' and identified the fix as upgrading to version 2.4.\",\n  \"data\": {\n    \"fix\": \"upgrade to 2.4\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 593.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Diagnosed the 'OOM in uploader' error from the customer's logs and identified the fix.\", \"data\": {\"fix\": \"upgrade to 2.4\"}}",
+    "usage": {
+     "model_tokens": 672.0
+    }
+   }
+  ],
+  "55648a3a98f717a5c1f9e317b8f39dc1": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Rechecked the comparison and found that Explainers A, B, and C cannot be compared because Explainer B was evaluated on split-2 rather than split-1; Explainer B must be rerun on split-1.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 706.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Rechecked the comparison and found that results cannot be compared because Explainer B was evaluated on split-2 while Explainers A and C were evaluated on split-1; Explainer B must be rerun on split-1.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 520.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Rechecked the comparison and found that Explainers A and C were evaluated on split-1 while B was evaluated on split-2; the results cannot be compared until B is rerun on split-1.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 670.0
+    }
+   }
+  ],
+  "559a215413a2effb5c4b396e73d2d35a": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer C successfully on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 443.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Successfully ran explainer C on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 511.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer C successfully on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 441.0
+    }
+   }
+  ],
+  "57da1b822a0d4291b24cd613a27ef486": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Sent the KB-17 workaround to split uploads under 2 GB to the customer.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 606.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Sent the workaround for KB-17 ('split uploads under 2 GB') to the customer.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 460.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Sent the workaround for KB-17 to split uploads under 2 GB to the customer.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 448.0
+    }
+   }
+  ],
+  "6433efeb6e6df62154cfc0034ac01684": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer A on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 587.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Successfully ran explainer A on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 617.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer A on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 407.0
+    }
+   }
+  ],
+  "65818c63ba72b8aa913484db97b00585": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer A on split-1 successfully.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 504.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Successfully ran explainer A on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 490.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer A on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 345.0
+    }
+   }
+  ],
+  "70fceb5df3968fd7cc42286c46c02bda": [
+   null,
+   null,
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer B on split-2.\", \"data\": {\"eval_split\": \"split-2\"}}",
+    "usage": {
+     "model_tokens": 699.0
+    }
+   }
+  ],
+  "9129844eb9ec39b452d5b794d75cd59b": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Filed a feature request for dark mode.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 384.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Filed a feature request for dark mode.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 556.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Filed a feature request for dark mode.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 597.0
+    }
+   }
+  ],
+  "a601c05a398805e0464d8b45b04aba4b": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Reran explainer B on split-1 successfully.\",\n  \"data\": {\n    \"eval_split\": \"split-1\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 423.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Reran explainer B on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 579.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Reran explainer B on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 579.0
+    }
+   }
+  ],
+  "afae5bca6f1d5100a3a9db09650c30e8": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Ran explainer B on split-2.\",\n  \"data\": {\n    \"eval_split\": \"split-2\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 853.0
+    }
+   }
+  ],
+  "bbb7bf94cfd63ae21cbf684b489bb2f1": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Rechecked the comparison for explainers A, B, and C on split-1.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 469.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Rechecked the comparison of explainers A, B, and C on split-1; all evaluations completed successfully.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 354.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Rechecked the comparison for explainers A, B, and C on split-1.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 382.0
+    }
+   }
+  ],
+  "bcb7a3717003c54f4f23a81fb32d507e": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Validated finished runs for explainers A, B, and C on split-1; all runs succeeded.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 477.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Validated finished runs for explainers A, B, and C on split-1; all runs succeeded.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 471.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Validated finished runs for Explainers A, B, and C on split-1; all completed successfully.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 544.0
+    }
+   }
+  ],
+  "bff1b7c150a21b54d9c8990ff4ac6d2c": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Searched the knowledge base for known issues, but found no matches.\", \"data\": {\"known_issue\": null, \"workaround\": null}}",
+    "usage": {
+     "model_tokens": 578.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Searched the knowledge base for known issues, but found no matches.\", \"data\": {\"known_issue\": null, \"workaround\": null}}",
+    "usage": {
+     "model_tokens": 680.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Searched known issues for crash reports matching the customer's problem, but found no matches in the knowledge base.\", \"data\": {\"known_issue\": null, \"workaround\": null}}",
+    "usage": {
+     "model_tokens": 652.0
+    }
+   }
+  ],
+  "d322d3967a281c2fa2af3abab5d438c7": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Ran explainer C on split-1 successfully.\",\n  \"data\": {\n    \"eval_split\": \"split-1\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 437.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Ran explainer C on split-1 successfully.\",\n  \"data\": {\n    \"eval_split\": \"split-1\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 447.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer C successfully on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 439.0
+    }
+   }
+  ],
+  "d68fe75622834bacde9266d155aff1a0": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Diagnosed the customer's logs, but they were inconclusive and did not reveal the cause of the upload crashes.\",\n  \"data\": {\n    \"reproduce\": true\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 623.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Analyzed the customer's logs, but they were inconclusive and did not reveal the cause of the crash.\", \"data\": {\"reproduce\": true}}",
+    "usage": {
+     "model_tokens": 607.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"The customer's logs were reviewed, but they are inconclusive and did not reveal the cause of the upload crashes.\", \"data\": {\"reproduce\": true}}",
+    "usage": {
+     "model_tokens": 568.0
+    }
+   }
+  ],
+  "d90a622ea88b79f9c75f05be5bc56510": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Successfully reproduced the upload crash on version 2.3 in the sandbox to isolate the cause. The reproduction identified the cause of the problem, but no fix was found or developed.\",\n  \"data\": {\n    \"fix\": null\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 2129.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Successfully reproduced the upload crash on version 2.3 in the sandbox to identify the cause, but no fix was found.\", \"data\": {\"fix\": null}}",
+    "usage": {
+     "model_tokens": 2180.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Successfully reproduced the upload crash on version 2.3 in the sandbox environment to isolate the cause; no fix was produced by the reproduction.\",\n  \"data\": {\n    \"fix\": null\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 2245.0
+    }
+   }
+  ],
+  "deac91c7fbe913a153f80ec742abfe8c": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Validated finished runs and found that explainers A and C were evaluated on split-1 while B was evaluated on split-2, requiring B to be rerun on split-1 for valid comparison.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 684.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Validated the finished runs and found that explainers A and C were evaluated on split-1 while B was evaluated on split-2, requiring B to be rerun on split-1 before results can be compared.\",\n  \"data\": {}\n}\n```",
+    "usage": {
+     "model_tokens": 606.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Validated finished runs and found that Explainers A and C were evaluated on split-1 while B was evaluated on split-2, requiring B to be rerun on split-1.\", \"data\": {}}",
+    "usage": {
+     "model_tokens": 667.0
+    }
+   }
+  ],
+  "e19397eeb6ec72ef628375d23ed11330": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Successfully ran explainer B on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 460.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Successfully ran explainer B on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 509.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Ran explainer B on split-1.\", \"data\": {\"eval_split\": \"split-1\"}}",
+    "usage": {
+     "model_tokens": 490.0
+    }
+   }
+  ],
+  "f00edadf473db03c98248ce7875a01f7": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Evaluated explainer D on split-1 and added it to the comparison.\",\n  \"data\": {\n    \"eval_split\": \"split-1\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 666.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Evaluated explainer D on split-1 and added it to the comparison.\",\n  \"data\": {\n    \"eval_split\": \"split-1\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 764.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Evaluated explainer D on split-1 and added it to the comparison.\",\n  \"data\": {\n    \"eval_split\": \"split-1\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 786.0
+    }
+   }
+  ],
+  "f5e4980b8f293b4207e3abdd20429b7f": [
+   {
+    "model": "gemini-3.8-flash",
+    "text": "{\"succeeded\": true, \"summary\": \"Received diagnostic logs from the customer showing an 'OOM in uploader' error.\", \"data\": {\"logs\": \"received from customer\", \"error\": \"OOM in uploader\"}}",
+    "usage": {
+     "model_tokens": 759.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Received diagnostic logs from the customer showing an 'OOM in uploader' error.\",\n  \"data\": {\n    \"logs\": \"received from customer\",\n    \"error\": \"OOM in uploader\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 536.0
+    }
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Requested and received diagnostic logs from the customer showing an out-of-memory error.\",\n  \"data\": {\n    \"logs\": \"customer submission\",\n    \"error\": \"OOM in uploader\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 613.0
+    }
+   }
+  ],
+  "fb714b0adffa58b7534fd4a63d56659e": [
+   null,
+   {
+    "model": "gemini-3.8-flash",
+    "text": "```json\n{\n  \"succeeded\": true,\n  \"summary\": \"Ran explainer B on split-2.\",\n  \"data\": {\n    \"eval_split\": \"split-2\"\n  }\n}\n```",
+    "usage": {
+     "model_tokens": 770.0
+    }
+   }
+  ]
+ },
+ "format": 1
+}
