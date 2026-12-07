@@ -577,7 +577,9 @@ setups are compared: the model alone, and rules, then similarity, then the model
 hidden description of what is true, as JSON in a fixed schema. A job succeeds if
 it was carried out, and negative or inconclusive findings are reported in its
 data. Durations and costs stay scripted; both systems face the same world in each
-sample, and consistency checks flag worlds that contradict their facts.
+sample, and consistency checks flag worlds that contradict their facts. An
+option, used only where stated, re-asks the world when a reply contradicts a
+fact that can be checked, naming the contradiction, at most twice.
 
 \paragraph{Level 3: model as planner.} A generic agent host runs, for each brief,
 a tool-using loop in which the model emits one JSON action per turn, calling
@@ -685,7 +687,9 @@ Setup & Variant & P & R & A & P & R & A & Model calls \\
 \setlength{\tabcolsep}{3.5pt}
 \caption{Level 2: valid samples (of 3), unnecessary calls, duplicates, and hours
 to deliver. Results were identical for MiniMax~M3 and Gemini~3.8~Flash, with zero
-variance and no malformed replies.}
+variance and no malformed replies, and are the same with the world re-asked when
+it contradicts its facts, in which the worked examples contain their split
+mismatch (\cref{sec:l2}).}
 \label{tab:l2}
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{@{}l cc cc cc cc@{}}
@@ -781,13 +785,29 @@ answered. Interpretation is the weakest stage of the pipeline: when a message is
 misread, the motives act on the wrong facts however good the arbitration.
 
 \subsection{Level 2: the world as a language model}
+\label{sec:l2}
 
 With a model deciding every result (\cref{tab:l2}), the simulated pattern held
 exactly, and identically for both models: \impetus{} was valid in all 21
 scenario--samples with no unnecessary or duplicated work, while the queue failed
 the same four scenarios, exceeding the budget in each. The world models were
-consistent across samples; one contradiction of the facts recurred in the
-worked-example worlds and affected both systems equally.
+consistent across samples, but in every worked-example world, with both models,
+they contradicted one fact: asked to run explainer B, which the facts say was
+evaluated on split-2, they reported split-1, as if it had already been rerun.
+The split mismatch at the centre of the worked example therefore never arose;
+both systems saw three agreeing runs, and \impetus{}'s valid deliveries there
+were full comparisons in five tool calls.
+
+A pre-registered rerun re-asked the world whenever a reply contradicted a fact
+that can be checked, naming the contradiction. Each model corrected its reply
+at once (``Ran explainer B on split-2''), and no contradiction remained. The
+worked example then played out as in simulation, with and without the crash:
+\impetus{} validated, reconciled, found that the rerun of B did not fit the
+budget, and delivered the comparable subset with the rerun stated, in six tool
+calls and 4.5 hours, while the queue still overspent. Every other scenario was
+unchanged, and the totals stayed at 21 against 9 with each model. The rerun
+needed 12 new model replies, because every unchanged prompt was answered from
+the first recording.
 
 \subsection{Level 3: the language model as planner}
 
@@ -1459,6 +1479,9 @@ on, improving interpretation is likely to yield more than refining ranking.
   judge is itself a model (MiniMax~M3) that also judges its own runs.
   \item \textbf{Simulated world and tools.} Levels~2 and~3 simulate the world and
   tools from short ground-truth descriptions; durations and costs are scripted.
+  A world model can contradict its facts unnoticed by the systems: at Level~2
+  the worked example lost its split mismatch until the world was re-asked
+  (\cref{sec:l2}), and only facts that can be checked are checked.
   \item \textbf{Scale.} Eight scenarios in two domains with one objective each;
   fifteen held-out scenarios in three further domains with competing
   objectives; and eight more with competing objectives in the original two
@@ -1555,6 +1578,11 @@ uv run impetus eval --llm \
     --model gemini/gemini-3.8-flash \
     --judge asicloud/minimax/minimax-m3 \
     --output docs/llm-evaluation-scoped-defined.md
+uv run impetus eval --llm --world checked \
+    --repeat 3 --levels 2 \
+    --model asicloud/minimax/minimax-m3 \
+    --model gemini/gemini-3.8-flash \
+    --output docs/llm-evaluation-world-checked.md
 uv run impetus eval --goal-selection \
     --output docs/goal-selection-results.md
 uv run impetus eval --goal-selection --llm \
@@ -1594,7 +1622,10 @@ defined are in \code{docs/llm-evaluation-scoped-runs.json} and
 \code{docs/llm-evaluation-scoped-defined-runs.json}, with replies in
 \code{eval/cassettes/scoped/} and \code{eval/cassettes/scoped-defined/} and
 pre-registrations in \code{docs/main-eval-scoped.md} and
-\code{docs/define-success.md}; the goal-selection experiment's are in
+\code{docs/define-success.md}; Level~2 with the world re-asked is in
+\code{docs/llm-evaluation-world-checked-runs.json} and
+\code{eval/cassettes/world-checked/}, with its pre-registration in
+\code{docs/world-checked.md}; the goal-selection experiment's are in
 \code{docs/goal-selection-live-runs.json} and \code{eval/cassettes/goal-selection/},
 and on the scoped host in \code{docs/goal-selection-live-scoped-runs.json} and
 \code{eval/cassettes/goal-selection-scoped/}, with its pre-registration in
