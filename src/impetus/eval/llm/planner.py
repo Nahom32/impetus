@@ -17,7 +17,8 @@ call that would exceed what is left is refused, and the agent is told why.
 Two options, off by default, are what a harness would plausibly do
 (``docs/level3-host.md``): ``scoped`` offers a task only the tools serving its
 brief's capability, and ``reprompt`` answers an unreadable reply with a request
-for one JSON action instead of failing the task.
+for one JSON action instead of failing the task. A third, ``define_success``,
+says in the prompt what "succeeded" means (``docs/define-success.md``).
 
 A task stopped partway (paused foreground work) reports how far its tool
 calls got; the model tokens it used stay spent. Progress belongs to each tool:
@@ -55,6 +56,12 @@ SYSTEM = (
     " needs, and put the facts the tools reported into data."
 )
 MAX_TURNS = 6
+DEFINED = (
+    ' "succeeded" says whether you did the task, not whether what you found is good: a'
+    " check that finds a problem has succeeded, and says what it found in summary and"
+    " data. Set it to false only if you could not do the task."
+)
+"""Added to ``SYSTEM`` by the ``define_success`` option (``docs/define-success.md``)."""
 REPROMPT = (
     'Error: reply with a single JSON object and nothing else: {"tool": "<name>", "args":'
     ' {...}} or {"finish": {...}}.'
@@ -118,8 +125,10 @@ class PlannerHost:
         resume_usage: Usage | None = None,
         scoped: bool = False,
         reprompt: bool = False,
+        define_success: bool = False,
     ) -> None:
         self._model = model
+        self._system = SYSTEM + DEFINED if define_success else SYSTEM
         self._clock = clock
         self._tools = {t.name: t for t in tools}
         self._scoped = scoped
@@ -228,7 +237,7 @@ class PlannerHost:
         segments: list[tuple[str, float, timedelta, Usage]] = []
         result: tuple[JobStatus, str, dict[str, object]] | None = None
         for _ in range(MAX_TURNS):
-            reply = self._model.complete("\n\n".join(transcript), system=SYSTEM)
+            reply = self._model.complete("\n\n".join(transcript), system=self._system)
             used = used + reply.usage
             action = _action(reply.text)
             if action is None:
@@ -369,6 +378,7 @@ class Workshop:
         resume_usage: Usage | None = None,
         scoped: bool = False,
         reprompt: bool = False,
+        define_success: bool = False,
     ) -> None:
         self.host = PlannerHost(
             model,
@@ -378,6 +388,7 @@ class Workshop:
             resume_usage=resume_usage,
             scoped=scoped,
             reprompt=reprompt,
+            define_success=define_success,
         )
         self.executor = HostExecutor(self.host, name="agent")
         self._clock = clock

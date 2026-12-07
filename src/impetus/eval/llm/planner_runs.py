@@ -250,14 +250,26 @@ def run_planner(
     sample: int,
     *,
     scoped: bool = False,
+    define_success: bool = False,
     agent: Counter[str] | None = None,
 ) -> PlannerRun:
     """One run. ``scoped`` puts the agent on the scoped host
-    (``docs/main-eval-scoped.md``); ``agent`` collects how it did its tasks."""
+    (``docs/main-eval-scoped.md``), and ``define_success`` says there what
+    "succeeded" means (``docs/define-success.md``); ``agent`` collects how it
+    did its tasks."""
     workshops: list[Workshop] = []
 
     def environment(clock: ManualClock) -> Workshop:
-        workshops.append(Workshop(clock, model, planned.tools(), scoped=scoped, reprompt=scoped))
+        workshops.append(
+            Workshop(
+                clock,
+                model,
+                planned.tools(),
+                scoped=scoped,
+                reprompt=scoped,
+                define_success=define_success,
+            )
+        )
         return workshops[-1]
 
     before = _tokens(model)
@@ -310,6 +322,8 @@ class PlannerSuite:
     samples: int = 1
     scoped: bool = False
     """On the scoped host (``docs/main-eval-scoped.md``)."""
+    define_success: bool = False
+    """With "succeeded" defined in the host's prompt (``docs/define-success.md``)."""
     runs: list[PlannerRun] = field(default_factory=list)
     agent: dict[str, Counter[str]] = field(default_factory=dict)
     """How the agent did its tasks, summed per system."""
@@ -328,6 +342,7 @@ class PlannerSuite:
                             judge_model,
                             sample,
                             scoped=self.scoped,
+                            define_success=self.define_success,
                             agent=self.agent.setdefault(system, Counter()),
                         )
                     )
