@@ -688,6 +688,28 @@ Setup & Variant & P & R & A & P & R & A & Model calls \\
 
 \begin{table}[t]
 \centering\small
+\caption{Concurrent baselines on the eight main scenarios: valid deliveries in
+simulation and at Level~2 (21 scenario--samples per model, identical for both
+models), overruns and duplicated jobs in simulation, and hours to deliver three
+agreeing runs and the ticket with a crash.}
+\label{tab:concurrent}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}l cc cc cc@{}}
+\toprule
+ & \multicolumn{2}{c}{Valid} & & & \multicolumn{2}{c}{Hours} \\
+\cmidrule(lr){2-3}\cmidrule(lr){6-7}
+System & Sim. & L2 & Over & Dup. & 3 runs & Ticket, crash \\
+\midrule
+task queue & 4 & 9 & 4 & 4 & 7.00 & 5.83 \\
+concurrent queue & 4 & 9 & 4 & 9 & 4.50 & 5.42 \\
+FIFO, shared executor & 5 & 12 & 0 & 0 & 4.50 & 4.25 \\
+\impetus{} & \textbf{8} & \textbf{21} & 0 & 0 & 4.50 & 4.25 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
 \setlength{\tabcolsep}{3.5pt}
 \caption{Level 2: valid samples (of 3), unnecessary calls, duplicates, and hours
 to deliver. Results were identical for MiniMax~M3 and Gemini~3.8~Flash, with zero
@@ -806,28 +828,6 @@ incomplete result as if it were complete. In these single-objective scenarios,
 \impetus{}'s ranking and switching changed neither time nor validity; they matter
 where objectives compete (\cref{sec:selection}).
 
-\begin{table}[t]
-\centering\small
-\caption{Concurrent baselines on the eight main scenarios: valid deliveries in
-simulation and at Level~2 (21 scenario--samples per model, identical for both
-models), overruns and duplicated jobs in simulation, and hours to deliver three
-agreeing runs and the ticket with a crash.}
-\label{tab:concurrent}
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}l cc cc cc@{}}
-\toprule
- & \multicolumn{2}{c}{Valid} & & & \multicolumn{2}{c}{Hours} \\
-\cmidrule(lr){2-3}\cmidrule(lr){6-7}
-System & Sim. & L2 & Over & Dup. & 3 runs & Ticket, crash \\
-\midrule
-task queue & 4 & 9 & 4 & 4 & 7.00 & 5.83 \\
-concurrent queue & 4 & 9 & 4 & 9 & 4.50 & 5.42 \\
-FIFO, shared executor & 5 & 12 & 0 & 0 & 4.50 & 4.25 \\
-\impetus{} & \textbf{8} & \textbf{21} & 0 & 0 & 4.50 & 4.25 \\
-\bottomrule
-\end{tabular}}
-\end{table}
-
 \subsection{Level 1: interpretation}
 
 Both models resisted misleading messages completely (\cref{tab:l1,fig:l1}). Gemini read
@@ -865,7 +865,6 @@ needed 12 new model replies, because every unchanged prompt was answered from
 the first recording.
 
 \subsection{Level 3: the language model as planner}
-
 
 With the model doing the work (\cref{fig:l3success,fig:l3cost} and \cref{tab:l3detail}), \impetus{}
 succeeded in 16 of 18 runs with MiniMax~M3 and 18 of 18 with Gemini~3.8~Flash;
@@ -1636,7 +1635,8 @@ uv run impetus eval --llm \
     --model asicloud/minimax/minimax-m3 \
     --model gemini/gemini-3.8-flash \
     --judge asicloud/minimax/minimax-m3 \
-    --output docs/llm-evaluation-scoped-defined.md
+    --output \
+      docs/llm-evaluation-scoped-defined.md
 uv run impetus eval --llm --world checked \
     --repeat 3 --levels 2 \
     --model asicloud/minimax/minimax-m3 \
@@ -1673,8 +1673,9 @@ uv run impetus eval \
 \end{verbatim}
 }
 
-\noindent Recording live replies adds \code{--record} and
-\code{--env-file .env} with \code{ASI\_API\_KEY} and \code{GEMINI\_API\_KEY}, and
+{\raggedright
+\noindent Recording live replies adds \code{-{}-record} and
+\code{-{}-env-file .env} with \code{ASI\_API\_KEY} and \code{GEMINI\_API\_KEY}, and
 requires the \code{openai} and \code{gemini} extras; drawing the figures requires the
 \code{plots} extra (matplotlib). Per-run data are in
 \code{docs/llm-evaluation-runs.json} and recorded replies in
@@ -1699,6 +1700,6 @@ declared fix, in \code{docs/strict-switching-confirmation.md}; and the third
 workflow's, with both runs and the core fixes, in
 \code{docs/lookahead-third-workflow.md}; and the test in the original
 domains, in \code{docs/milestone1-domains.md}. The replayed evaluation makes 834 MiniMax and 844 Gemini
-model calls and 480 embedding calls.
+model calls and 480 embedding calls.\par}
 
 \end{document}
