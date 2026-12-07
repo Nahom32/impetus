@@ -134,6 +134,11 @@ def _parser() -> argparse.ArgumentParser:
         help="run the lookahead rule's test on its third workflow (no model calls)",
     )
     evaluate.add_argument(
+        "--milestone-domains",
+        action="store_true",
+        help="run interruption and resumption in the research and support domains (no model calls)",
+    )
+    evaluate.add_argument(
         "--variants",
         action="store_true",
         help="with --goal-selection or --fresh-workflow: run the declared variants instead"
@@ -434,10 +439,13 @@ def _eval_llm(args: argparse.Namespace) -> int:
 def _eval(args: argparse.Namespace) -> int:
     if args.plots is not None:
         return _plots(args)
-    if args.third_workflow:
-        from impetus.eval import third  # only when evaluating
+    if args.third_workflow or args.milestone_domains:
+        from impetus.eval import milestone, third  # only when evaluating
 
-        text = third.report(third.evaluate())
+        if args.milestone_domains:
+            text = milestone.report(milestone.evaluate())
+        else:
+            text = third.report(third.evaluate())
         if args.output is None:
             print(text)
         else:

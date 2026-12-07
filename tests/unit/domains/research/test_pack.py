@@ -76,3 +76,31 @@ def test_adding_an_explainer_needs_approval_the_agent_lacks_by_default() -> None
     assert [p.detail for p in denied.problems] == ["extend_comparison needs user_approval"]
     approved = SkillRegistry(skills(Settings()), grants=frozenset({"user_approval"}))
     assert approved.assess(extend, snap).feasible
+
+
+def test_the_agents_own_work_holds_the_foreground_only_when_asked() -> None:
+    def foreground(settings: Settings) -> list[str]:
+        return sorted(s.name for s in skills(settings) if s.foreground)
+
+    assert foreground(Settings()) == []
+    assert foreground(Settings.parse({"foreground": True})) == ["paper_search", "validate"]
+
+
+def test_an_objective_can_compare_its_own_explainers() -> None:
+    settings = Settings.parse({"explainers": ["A", "B"], "comparisons": {"obj_2": ["D", "E"]}})
+    assert settings.explainers_for("obj_2") == ("D", "E")
+    assert settings.explainers_for("obj_1") == ("A", "B")
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"comparisons": {"obj_2": []}}, "must list each explainer once"),
+        ({"comparisons": {"obj_2": ["D", "D"]}}, "must list each explainer once"),
+        ({"comparisons": {"obj_2": "D"}}, "must be a list of text"),
+        ({"foreground": "yes"}, "must be true or false"),
+    ],
+)
+def test_bad_comparison_options(options: dict[str, Any], message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        pack(options)

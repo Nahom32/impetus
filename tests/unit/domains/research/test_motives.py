@@ -8,7 +8,7 @@ from impetus.domains.research.motives import (
     PlanComparison,
     results,
 )
-from impetus.domains.research.settings import COMPARISON, RECHECK, VALIDATE
+from impetus.domains.research.settings import COMPARISON, RECHECK, VALIDATE, Settings
 from tests.factories import OBJ, goal
 from tests.unit.domains.research.helpers import (
     SETTINGS,
@@ -220,3 +220,13 @@ def test_an_explainer_read_from_free_text_is_proposed_too() -> None:
     )
     [extend] = ExplainerDiscovery(SETTINGS).propose(interpreted, state())
     assert extend.target_outcome == "add explainer PGExplainer to the comparison"
+
+
+def test_an_objective_with_its_own_comparison_plans_and_checks_its_explainers() -> None:
+    own = Settings.parse({"comparisons": {str(OBJ): ["D", "E"]}})
+    proposals = PlanComparison(own).propose(requested(), state())
+    assert [p.target_outcome for p in proposals] == ["run explainer D", "run explainer E"]
+    d, e = result("D", "split-1"), result("E", "split-1", minutes=5)
+    snap = state(run("D", GoalState.SATISFIED, d), run("E", GoalState.SATISFIED, e))
+    last = finished("run_E", e)
+    assert [p.target_outcome for p in ComparisonProgress(own).propose(last, snap)] == [RECHECK]
