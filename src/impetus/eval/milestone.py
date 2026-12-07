@@ -27,7 +27,7 @@ from typing import Any
 
 from impetus.arbiter.selection import Selection
 from impetus.core.budget import Usage
-from impetus.core.ids import ObjectiveId
+from impetus.core.ids import GoalId, ObjectiveId
 from impetus.eval.fresh import Case, Result, render, result_of
 from impetus.eval.goal_selection import pauses
 from impetus.eval.policies import DEADLINE_SCHEDULER, FIFO, STRICT_SWITCHING, systems
@@ -338,9 +338,13 @@ CASES: tuple[Case, ...] = (R1, R2, R3, R4, S1, S2, S3, S4)
 class Switch:
     at: timedelta
     suspended: str
+    """The work suspended, and the objective it served."""
+    to: str | None
+    """The work switched to, and its objective, if the decision was found."""
     rationale: str | None
-    """The rationale of the decision that suspended the work, if one was
-    recorded at that moment and names it."""
+    """The rationale of the decision that suspended the work: one recorded at
+    that moment that names it and does not merely start an external job
+    alongside it."""
     resumed_at: tuple[timedelta, ...]
     """When the suspended goal's later attempts started."""
 
@@ -356,16 +360,29 @@ class Outcome:
         return all(s.rationale is not None for s in self.switches)
 
 
+ALONGSIDE = "alongside"
+"""How the arbiter words starting an external job next to foreground work,
+which suspends nothing."""
+
+
 def switches_of(run: Run) -> tuple[Switch, ...]:
     by_attempt = {str(e.attempt_id): e for e in run.executions}
+    outcome_of = {e.goal_id: e.outcome for e in run.executions}
+
+    def named(goal: GoalId) -> str:
+        return f"{outcome_of.get(goal, goal)} ({run.owners.get(goal, '?')})"
+
     made = []
     for attempt, stopped in pauses(run):
         paused = by_attempt[attempt]
-        rationale = next(
+        decision = next(
             (
-                why
-                for at, why in run.activity.dispatches
-                if at == stopped and repr(paused.outcome) in why
+                (goal, why)
+                for at, goal, why in run.activity.dispatches
+                if at == stopped
+                and goal != paused.goal_id
+                and repr(paused.outcome) in why
+                and ALONGSIDE not in why
             ),
             None,
         )
@@ -374,7 +391,9 @@ def switches_of(run: Run) -> tuple[Switch, ...]:
             for e in run.executions
             if e.goal_id == paused.goal_id and e.started_at > paused.started_at
         )
-        made.append(Switch(stopped - START, paused.outcome, rationale, resumed))
+        to = named(decision[0]) if decision and decision[0] else None
+        rationale = decision[1] if decision else None
+        made.append(Switch(stopped - START, named(paused.goal_id), to, rationale, resumed))
     return tuple(made)
 
 
@@ -409,19 +428,20 @@ def report(outcomes: Sequence[Outcome]) -> str:
         "",
         "## Switches and their recorded rationale",
         "",
-        "Each switch: when the work was suspended, what was suspended, when it was resumed,",
-        "and the rationale recorded by the decision that suspended it.",
+        "Each switch: when the work was suspended, what was suspended and what replaced it",
+        "(with the objective each served), when the suspended work resumed, and the rationale",
+        "recorded by the decision that suspended it.",
         "",
-        "| Scenario | Policy | Suspended | At | Resumed at | Rationale |",
-        "|---|---|---|---|---|---|",
+        "| Scenario | Policy | At | Suspended | Switched to | Resumed at | Rationale |",
+        "|---|---|---|---|---|---|---|",
     ]
     for o in outcomes:
         for s in o.switches:
             resumed = ", ".join(_clock(t) for t in s.resumed_at) or "**never**"
             why = s.rationale or "**none recorded**"
             lines.append(
-                f"| {o.result.scenario} | {o.result.policy} | {s.suspended} | {_clock(s.at)}"
-                f" | {resumed} | {why} |"
+                f"| {o.result.scenario} | {o.result.policy} | {_clock(s.at)} | {s.suspended}"
+                f" | {s.to or '?'} | {resumed} | {why} |"
             )
     return text + "\n".join(lines) + "\n"
 

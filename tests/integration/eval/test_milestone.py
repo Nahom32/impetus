@@ -120,3 +120,19 @@ def test_development_ticket_one_alone_is_resolved_at_three_fifteen() -> None:
     run = simulate(_alone(S3, TICKET), ImpetusSystem)
     assert run.deliveries[TICKET].at == START + _hm(3, 15)
     assert switches_of(run) == ()
+
+
+def test_a_switch_is_explained_by_the_decision_that_suspended_the_work() -> None:
+    # Added after the run: at 1:30 the scheduler both starts T-2's logs request
+    # alongside the diagnosis and preempts the diagnosis; only the second is the switch.
+    from impetus.eval.policies import DEADLINE_SCHEDULER
+    from impetus.eval.systems import on_shared_executor
+
+    run = simulate(S2.scenario, on_shared_executor("scheduler", DEADLINE_SCHEDULER))
+    first = switches_of(run)[0]
+    assert first.at == _hm(1, 30)
+    assert first.suspended == f"{DIAGNOSE} ({TICKET})"
+    assert first.to == f"{SEARCH} ({SECOND})"
+    assert first.rationale is not None
+    assert first.rationale.startswith("preempting")
+    assert first.resumed_at == (_hm(1, 55), _hm(4, 45))

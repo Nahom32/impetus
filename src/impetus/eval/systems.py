@@ -55,9 +55,9 @@ class Activity:
     """Why work was left out: each excluded alternative's first reason."""
     findings: list[str] = field(default_factory=list)
     """What each finished job reported: its claims and the facts in their data."""
-    dispatches: list[tuple[datetime, str]] = field(default_factory=list)
-    """When work was started or resumed, and the recorded rationale; a switch's
-    rationale says what was suspended and why."""
+    dispatches: list[tuple[datetime, GoalId | None, str]] = field(default_factory=list)
+    """When work was started or resumed, the goal, and the recorded rationale;
+    a switch's rationale says what was suspended and why."""
 
     def found(self, outcome: object) -> None:
         """Record what a final outcome reported."""
@@ -217,7 +217,9 @@ class ImpetusSystem:
                     self.activity.interpretations.append([_plain(f) for f in findings])
             for decision in step.decisions:
                 if decision.action is DecisionAction.DISPATCH:
-                    self.activity.dispatches.append((decision.decided_at, decision.rationale))
+                    self.activity.dispatches.append(
+                        (decision.decided_at, decision.goal_id, decision.rationale)
+                    )
                 self.activity.exclusions.update(
                     a.reason.split("; ")[0] for a in decision.alternatives if not a.eligible
                 )
