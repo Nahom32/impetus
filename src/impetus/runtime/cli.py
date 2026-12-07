@@ -114,6 +114,13 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--repeat", type=int, default=3, help="samples per scenario")
     evaluate.add_argument("--levels", default="1,2,3", help="which levels to run, e.g. 1,3")
     evaluate.add_argument(
+        "--host",
+        choices=("as-run", "scoped"),
+        default="as-run",
+        help="the Level 3 agent host for --goal-selection --llm: as run, or scoped (tools"
+        " scoped to the task, reprompting on an unreadable reply; docs/level3-host.md)",
+    )
+    evaluate.add_argument(
         "--cassettes", type=Path, default=Path("eval/cassettes"), help="where replies are kept"
     )
     evaluate.add_argument("--env-file", type=Path, help="read API keys from this file first")
@@ -330,6 +337,7 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
     """The goal-selection experiment's live levels. Records only what is missing,
     within the token caps, and never drops other recorded replies."""
     import json
+    from collections import Counter
 
     from impetus.core.protocols import ModelClient
     from impetus.eval.goal_selection import Result
@@ -353,9 +361,14 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
         return 2
     # its own cassettes, so recording the main evaluation in full (which drops replies
     # its report does not use) never touches these
-    folder = args.cassettes / "goal-selection"
+    scoped = args.host == "scoped"
+    if scoped and levels != [3]:
+        print("impetus: --host scoped applies to Level 3 only: pass --levels 3", file=sys.stderr)
+        return 2
+    folder = args.cassettes / ("goal-selection-scoped" if scoped else "goal-selection")
     store = Models(folder, Mode.RECORD if args.record else Mode.REPLAY, limits=caps)
     results: dict[str, dict[int, list[Result]]] = {}
+    agent: dict[str, dict[str, Counter[str]]] = {}
 
     def judged(sample: int) -> ModelClient:
         return store.model(judge, sample)
@@ -367,9 +380,14 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
                 return store.model(name, sample)
 
             suite = held_out.HeldOutLive(
-                model_for=model, judge_for=judged, samples=args.repeat, levels=levels
+                model_for=model,
+                judge_for=judged,
+                samples=args.repeat,
+                levels=levels,
+                scoped=scoped,
             )
             results[str(name)] = dict(suite.run())
+            agent[str(name)] = suite.agent
     except LiveBudgetExceededError as exc:
         store.save()
         print(f"impetus: {exc}; what was recorded is kept (no report written)", file=sys.stderr)
@@ -379,9 +397,10 @@ def _goal_selection_llm(args: argparse.Namespace) -> int:
         print(f"impetus: {exc}", file=sys.stderr)
         return 1
     store.save()
-    output = args.output or Path("docs/goal-selection-live.md")
+    default = "docs/goal-selection-live-scoped.md" if scoped else "docs/goal-selection-live.md"
+    output = args.output or Path(default)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(held_out.render(results, store.usage()))
+    output.write_text(held_out.render(results, store.usage(), agent if scoped else None))
     raw = output.with_name(output.stem + "-runs.json")
     raw.write_text(json.dumps(held_out.runs(results), indent=1) + "\n")
     live = sum(u["live calls"] for u in store.usage().values())

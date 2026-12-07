@@ -14,6 +14,11 @@ its tools would have, and its cost is what its tools (and the model) used. The
 host keeps each task within its allowance, as an execution adapter must: a tool
 call that would exceed what is left is refused, and the agent is told why.
 
+Two options, off by default, are what a harness would plausibly do
+(``docs/level3-host.md``): ``scoped`` offers a task only the tools serving its
+brief's capability, and ``reprompt`` answers an unreadable reply with a request
+for one JSON action instead of failing the task.
+
 A task stopped partway (paused foreground work) reports how far its tool
 calls got; the model tokens it used stay spent. Progress belongs to each tool:
 the goal's next task continues a tool only when it calls that tool again,
@@ -50,6 +55,10 @@ SYSTEM = (
     " needs, and put the facts the tools reported into data."
 )
 MAX_TURNS = 6
+REPROMPT = (
+    'Error: reply with a single JSON object and nothing else: {"tool": "<name>", "args":'
+    ' {...}} or {"finish": {...}}.'
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +70,8 @@ class Tool:
     cost: Usage
     run: Callable[[Mapping[str, Any]], Mapping[str, Any]]
     """Returns the tool's result, from the scenario's ground truth."""
+    capability: str | None = None
+    """The capability this tool serves, for a host that scopes tools to the task."""
 
     def time(self, args: Mapping[str, Any]) -> timedelta:
         return self.duration(args) if callable(self.duration) else self.duration
@@ -102,10 +113,14 @@ class PlannerHost:
         *,
         resume_latency: timedelta = timedelta(0),
         resume_usage: Usage | None = None,
+        scoped: bool = False,
+        reprompt: bool = False,
     ) -> None:
         self._model = model
         self._clock = clock
         self._tools = {t.name: t for t in tools}
+        self._scoped = scoped
+        self._reprompt = reprompt
         self._resume_latency = resume_latency
         self._resume_usage = resume_usage or Usage()
         self._progress: dict[GoalId, dict[str, float]] = {}
@@ -117,6 +132,8 @@ class PlannerHost:
         self.malformed: list[tuple[AttemptId, str]] = []
         self.refused: list[tuple[AttemptId, str]] = []
         """Tool calls refused because they would exceed the task's allowance."""
+        self.unoffered: list[tuple[AttemptId, str]] = []
+        """Calls to a tool the task was not offered (scoped host only)."""
 
     # ------------------------------------------------------------------- Host
 
@@ -197,7 +214,8 @@ class PlannerHost:
     def _work(self, entry: _Job) -> None:
         """Run the agent loop now; its result is reported when its tools would finish."""
         brief = entry.brief
-        transcript = [self._task(brief)]
+        tools = self._offered(brief)
+        transcript = [self._task(brief, tools)]
         spent = timedelta(0)
         used = Usage()
         tools_used = Usage()
@@ -212,6 +230,9 @@ class PlannerHost:
             action = _action(reply.text)
             if action is None:
                 self.malformed.append((brief.attempt_id, reply.text))
+                if self._reprompt:
+                    transcript.append(f"You: {reply.text}\n{REPROMPT}")
+                    continue
                 result = (JobStatus.FAILED, "malformed agent reply", {})
                 break
             if "finish" in action:
@@ -223,7 +244,10 @@ class PlannerHost:
                     break
                 result = (JobStatus.SUCCEEDED if succeeded else JobStatus.FAILED, summary, data)
                 break
-            tool = self._tools.get(str(action.get("tool")))
+            name = str(action.get("tool"))
+            tool = tools.get(name)
+            if tool is None and name in self._tools:
+                self.unoffered.append((brief.attempt_id, name))
             args = action.get("args", {})
             if tool is None or not isinstance(args, Mapping):
                 transcript.append(f"You: {reply.text}\nError: no such tool, or args not an object.")
@@ -256,10 +280,16 @@ class PlannerHost:
         entry.outcome = (*result, used + tools_used)
         self._update(entry, JobStatus.RUNNING, "working", {}, Usage(), report=True)
 
-    def _task(self, brief: Brief) -> str:
+    def _offered(self, brief: Brief) -> dict[str, Tool]:
+        """The tools this task may call: those serving its capability, if scoped."""
+        if not self._scoped:
+            return self._tools
+        serving = {n: t for n, t in self._tools.items() if t.capability == brief.capability}
+        return serving or self._tools
+
+    def _task(self, brief: Brief, offered: Mapping[str, Tool]) -> str:
         tools = "\n".join(
-            f"- {t.name}: {t.description}"
-            for t in sorted(self._tools.values(), key=lambda t: t.name)
+            f"- {t.name}: {t.description}" for t in sorted(offered.values(), key=lambda t: t.name)
         )
         return (
             f"{brief.render()}\n\nTools:\n{tools}\n\n"
@@ -333,9 +363,17 @@ class Workshop:
         *,
         resume_latency: timedelta = timedelta(0),
         resume_usage: Usage | None = None,
+        scoped: bool = False,
+        reprompt: bool = False,
     ) -> None:
         self.host = PlannerHost(
-            model, clock, tools, resume_latency=resume_latency, resume_usage=resume_usage
+            model,
+            clock,
+            tools,
+            resume_latency=resume_latency,
+            resume_usage=resume_usage,
+            scoped=scoped,
+            reprompt=reprompt,
         )
         self.executor = HostExecutor(self.host, name="agent")
         self._clock = clock
@@ -369,6 +407,26 @@ class Workshop:
         for execution in self.executions:
             total = total + execution.usage
         return total
+
+    def agent_counts(self) -> dict[str, int]:
+        """How the agent did its tasks: tasks given and failed, tool calls made,
+        calls to a tool serving another task's capability (made, or refused as
+        not offered), calls refused by the allowance, and unreadable replies."""
+        host = self.host
+        capability = {a: e.brief.capability for a, e in host._jobs.items()}
+        serves = {n: t.capability for n, t in host._tools.items()}
+        off_task = sum(
+            serves[c.tool] is not None and serves[c.tool] != capability[c.attempt_id]
+            for c in host.calls
+        )
+        return {
+            "tasks": len(host._jobs),
+            "failed tasks": sum(e.job.status is JobStatus.FAILED for e in host._jobs.values()),
+            "tool calls": len(host.calls),
+            "calls to another task's tool": off_task + len(host.unoffered),
+            "refused calls": len(host.refused),
+            "malformed replies": len(host.malformed),
+        }
 
 
 # -------------------------------------------------------------------- judging
