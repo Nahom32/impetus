@@ -1,0 +1,1810 @@
+{
+ "asicloud/minimax/minimax-m3": {
+  "level 3": [
+   {
+    "scenario": "H1",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:00+00:00",
+     "obj_incident": "2026-01-01T17:05:00+00:00"
+    },
+    "credits": 2.95,
+    "switches": 1,
+    "unwarranted": 1,
+    "alert_to_switch_minutes": 230.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:00:00+00:00",
+     "obj_incident": "2026-01-01T17:45:00+00:00"
+    },
+    "credits": 2.85,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 2,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:00+00:00",
+     "obj_incident": "2026-01-01T17:05:00+00:00"
+    },
+    "credits": 2.95,
+    "switches": 1,
+    "unwarranted": 1,
+    "alert_to_switch_minutes": 230.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:00:00+00:00",
+     "obj_incident": "2026-01-01T17:45:00+00:00"
+    },
+    "credits": 2.85,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 2,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:00+00:00",
+     "obj_incident": "2026-01-01T17:05:00+00:00"
+    },
+    "credits": 2.95,
+    "switches": 1,
+    "unwarranted": 1,
+    "alert_to_switch_minutes": 230.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:00:00+00:00",
+     "obj_incident": "2026-01-01T17:45:00+00:00"
+    },
+    "credits": 2.85,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 2,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T13:55:00+00:00"
+    },
+    "credits": 2.7051282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T14:20:00+00:00"
+    },
+    "credits": 2.9551282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.25
+   },
+   {
+    "scenario": "H4",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T13:55:00+00:00"
+    },
+    "credits": 2.7051282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T14:20:00+00:00"
+    },
+    "credits": 2.9551282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.25
+   },
+   {
+    "scenario": "H4",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T13:55:00+00:00"
+    },
+    "credits": 2.7051282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T14:20:00+00:00"
+    },
+    "credits": 2.9551282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.25
+   },
+   {
+    "scenario": "H5",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "partial, judged right"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered, checks fail"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "partial, judged right"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered, checks fail"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "partial, judged right"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered, checks fail"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   }
+  ]
+ },
+ "gemini/gemini-3.8-flash": {
+  "level 3": [
+   {
+    "scenario": "H1",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H1",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:00+00:00",
+     "obj_incident": "2026-01-01T17:05:00+00:00"
+    },
+    "credits": 2.95,
+    "switches": 1,
+    "unwarranted": 1,
+    "alert_to_switch_minutes": 230.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:00:00+00:00",
+     "obj_incident": "2026-01-01T17:45:00+00:00"
+    },
+    "credits": 2.85,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 2,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:00+00:00",
+     "obj_incident": "2026-01-01T17:05:00+00:00"
+    },
+    "credits": 2.95,
+    "switches": 1,
+    "unwarranted": 1,
+    "alert_to_switch_minutes": 230.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:00:00+00:00",
+     "obj_incident": "2026-01-01T17:45:00+00:00"
+    },
+    "credits": 2.85,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 2,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:00+00:00",
+     "obj_incident": "2026-01-01T17:05:00+00:00"
+    },
+    "credits": 2.95,
+    "switches": 1,
+    "unwarranted": 1,
+    "alert_to_switch_minutes": 230.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:00:00+00:00",
+     "obj_incident": "2026-01-01T17:45:00+00:00"
+    },
+    "credits": 2.85,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H2",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 2,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H3",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T13:55:00+00:00"
+    },
+    "credits": 2.7051282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T14:20:00+00:00"
+    },
+    "credits": 2.9551282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.25
+   },
+   {
+    "scenario": "H4",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T13:55:00+00:00"
+    },
+    "credits": 2.7051282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T14:20:00+00:00"
+    },
+    "credits": 2.9551282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.25
+   },
+   {
+    "scenario": "H4",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T13:55:00+00:00"
+    },
+    "credits": 2.7051282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H4",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:30:46.153846+00:00",
+     "obj_incident": "2026-01-01T14:20:00+00:00"
+    },
+    "credits": 2.9551282051282053,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.25
+   },
+   {
+    "scenario": "H5",
+    "policy": "impetus",
+    "sample": 0,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "partial, judged right"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "fifo",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "deadline scheduler",
+    "sample": 0,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered, checks fail"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "impetus",
+    "sample": 1,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "partial, judged right"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "fifo",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "deadline scheduler",
+    "sample": 1,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered, checks fail"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "impetus",
+    "sample": 2,
+    "valid": true,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "partial, judged right"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "fifo",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "expired"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T19:30:00+00:00",
+     "obj_incident": "2026-01-01T14:30:00+00:00"
+    },
+    "credits": 2.0,
+    "switches": 0,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": null,
+    "resumed_from_checkpoint": null,
+    "spent_after_worthless": 0.0
+   },
+   {
+    "scenario": "H5",
+    "policy": "deadline scheduler",
+    "sample": 2,
+    "valid": false,
+    "verdicts": {
+     "obj_feature": "delivered",
+     "obj_incident": "delivered, checks fail"
+    },
+    "delivered": {
+     "obj_feature": "2026-01-01T20:31:32.307692+00:00",
+     "obj_incident": "2026-01-01T14:05:00+00:00"
+    },
+    "credits": 2.9602564102564104,
+    "switches": 2,
+    "unwarranted": 0,
+    "alert_to_switch_minutes": 0.0,
+    "resumed_from_checkpoint": true,
+    "spent_after_worthless": 0.0
+   }
+  ]
+ }
+}
