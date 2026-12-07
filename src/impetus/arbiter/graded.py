@@ -17,13 +17,24 @@ is
     V = w_u * u + w_l * unlocks - w_c * cost share.
 
 ``GradedScorer`` gives ``V`` to the existing ``ScoreRanker``.
+
+Switching, for the four cells of the comparison: every rule has the deadline
+guard (``guard``: switch when waiting for the active step, counted whole,
+would leave the challenger no slack) and lets a higher priority interrupt.
+``Guarded`` adds the guard to impetus's own rule; ``DiscreteInformed`` is a
+two-level threshold from progress and arousal; ``GradedSwitching`` is a
+continuous threshold from the same information.
 """
 
 import math
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import timedelta
 
 from impetus.arbiter.ranking import Assessed, Score, cost_share
-from impetus.arbiter.urgency import Urgency
+from impetus.arbiter.selection import ContextualSwitching, SwitchContext, Switching
+from impetus.arbiter.switching import Switch, SwitchingPolicy
+from impetus.arbiter.urgency import Threat, Urgency, span
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,3 +130,160 @@ class GradedScorer:
     def score(self, assessed: Assessed) -> Score:
         valued = value(assessed, self.params)
         return Score(valued.value, valued.describe())
+
+
+# -------------------------------------------------------------------- switching
+
+
+def guard(active: Assessed, challenger: Assessed) -> str | None:
+    """Why waiting for the active step would make ``challenger`` miss its
+    deadline, or ``None``: its slack minus the active step's estimated duration
+    (counted whole, as the switch margin counts it) is negative."""
+    slack = challenger.urgency.slack
+    if slack is None:
+        return None
+    wait = active.urgency.step
+    if slack - wait >= timedelta(0):
+        return None
+    return (
+        f"switching from {active.candidate.outcome!r} to {challenger.candidate.outcome!r}:"
+        f" waiting {span(wait)} would leave it {span(slack - wait)} of slack"
+    )
+
+
+def _higher_priority(active: Assessed, challenger: Assessed) -> Switch | None:
+    a, c = active.candidate.objective.priority, challenger.candidate.objective.priority
+    if c > a:
+        return Switch(
+            True,
+            f"switching from {active.candidate.outcome!r} to {challenger.candidate.outcome!r}:"
+            f" priority {c} is above {a}",
+        )
+    return None
+
+
+def _others_of(active: Assessed, ctx: SwitchContext) -> list[Assessed]:
+    """The round's candidates for objectives other than the active goal's."""
+    mine = active.candidate.objective.id
+    return [a for a in ctx.others if a.candidate.objective.id != mine]
+
+
+@dataclass(frozen=True, slots=True)
+class Guarded:
+    """``inner`` with the deadline guard: switch whenever waiting would leave the
+    challenger no slack, and otherwise ask ``inner``."""
+
+    inner: Switching
+
+    def decide(self, active: Assessed, challenger: Assessed) -> Switch:
+        why = guard(active, challenger)
+        return Switch(True, why) if why else self.inner.decide(active, challenger)
+
+    def decide_in(self, active: Assessed, challenger: Assessed, ctx: SwitchContext) -> Switch:
+        why = guard(active, challenger)
+        if why:
+            return Switch(True, why)
+        if isinstance(self.inner, ContextualSwitching):
+            return self.inner.decide_in(active, challenger, ctx)
+        return self.inner.decide(active, challenger)
+
+
+@dataclass(frozen=True, slots=True)
+class DiscreteInformed:
+    """The discrete form with progress and arousal: two levels of threshold.
+
+    High (strict switching's rule: less slack interrupts only a threatened
+    deadline) when the active step is at least ``progress_level`` done and no
+    other objective's candidate is threatened; low (the default's rule: less
+    slack alone interrupts) otherwise. With the guard; priority interrupts.
+    Without a known progress the level is low.
+    """
+
+    progress_level: float = 0.5
+    strict: SwitchingPolicy = field(
+        default_factory=lambda: SwitchingPolicy(slack_alone_interrupts=False)
+    )
+    eager: SwitchingPolicy = field(
+        default_factory=lambda: SwitchingPolicy(slack_alone_interrupts=True)
+    )
+
+    def decide(self, active: Assessed, challenger: Assessed) -> Switch:
+        return self._with(active, challenger, high=False, why="progress unknown")
+
+    def decide_in(self, active: Assessed, challenger: Assessed, ctx: SwitchContext) -> Switch:
+        threatened = [
+            a.candidate.outcome
+            for a in _others_of(active, ctx)
+            if a.urgency.threat in (Threat.THREATENED, Threat.CRITICAL)
+        ]
+        far = ctx.progress is not None and ctx.progress >= self.progress_level
+        high = far and not threatened
+        done = "unknown" if ctx.progress is None else f"{ctx.progress:.2f}"
+        why = f"progress {done}" + (f"; threatened: {', '.join(threatened)}" if threatened else "")
+        return self._with(active, challenger, high=high, why=why)
+
+    def _with(self, active: Assessed, challenger: Assessed, *, high: bool, why: str) -> Switch:
+        forced = guard(active, challenger)
+        if forced:
+            return Switch(True, forced)
+        rule = self.strict if high else self.eager
+        made = rule.decide(active, challenger)
+        level = "high" if high else "low"
+        return Switch(made.switch, f"{made.reason} [threshold {level}: {why}]")
+
+
+@dataclass(frozen=True, slots=True)
+class GradedSwitching:
+    """The graded form: switch if the challenger's value exceeds the active
+    goal's by a threshold that rises with the active step's progress and falls
+    with the other objectives' urgency (arousal),
+
+        A = max urgency of the candidates of objectives other than the active goal's,
+        theta = clip(theta_0 + theta_p * progress - theta_a * A, theta_min, theta_max),
+
+    after priority and the guard. As declared, the challenger's own urgency counts
+    toward arousal when it serves another objective. Without a known progress,
+    progress counts as 0.
+    """
+
+    params: GradedParams = GradedParams()
+
+    def decide(self, active: Assessed, challenger: Assessed) -> Switch:
+        return self._decide(active, challenger, progress=None, others=[])
+
+    def decide_in(self, active: Assessed, challenger: Assessed, ctx: SwitchContext) -> Switch:
+        return self._decide(
+            active, challenger, progress=ctx.progress, others=_others_of(active, ctx)
+        )
+
+    def threshold(self, progress: float | None, arousal: float) -> float:
+        p = self.params
+        raw = p.theta_0 + p.theta_p * (progress or 0.0) - p.theta_a * arousal
+        return min(p.theta_max, max(p.theta_min, raw))
+
+    def _decide(
+        self,
+        active: Assessed,
+        challenger: Assessed,
+        *,
+        progress: float | None,
+        others: Sequence[Assessed],
+    ) -> Switch:
+        if (made := _higher_priority(active, challenger)) is not None:
+            return made
+        forced = guard(active, challenger)
+        if forced:
+            return Switch(True, forced)
+        name, other = active.candidate.outcome, challenger.candidate.outcome
+        if challenger.candidate.objective.priority < active.candidate.objective.priority:
+            return Switch(False, f"keeping {name!r}: {other!r} has lower priority")
+        arousal = max((value(a, self.params).urgency for a in others), default=0.0)
+        theta = self.threshold(progress, arousal)
+        lead = value(challenger, self.params).value - value(active, self.params).value
+        done = "unknown" if progress is None else f"{progress:.2f}"
+        terms = f"threshold {theta:.2f} (progress {done}, arousal {arousal:.2f})"
+        if lead > theta:
+            return Switch(
+                True, f"switching from {name!r} to {other!r}: ahead by {lead:.2f} > {terms}"
+            )
+        return Switch(False, f"keeping {name!r}: {other!r} ahead by {lead:.2f} <= {terms}")
