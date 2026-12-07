@@ -53,8 +53,14 @@ For a candidate $c$ at decision time, from impetus's existing urgency estimate
 (`arbiter/urgency.py`): $T(c)$ is the time to its objective's deadline, $W(c)$
 the estimated duration of its next step, and
 $\operatorname{slack}(c) = T(c) - W(c)$. For the active goal $g$,
-$\operatorname{step}(g)$ is the estimated remaining duration of its current
-step.
+$\operatorname{step}(g)$ is the estimated duration of its current step, counted
+whole, as impetus's switch margin already counts it (`arbiter/switching.py`).
+
+*Clarified after pre-registration, before any rule was written:* "estimated
+remaining duration" above meant this. Shortening the step by its progress would
+give the guard progress information, and the guard is in every cell, so the
+current-inputs cells would no longer have only the current inputs; counting the
+whole step keeps the cells differing only in form and information.
 
 **Priority** is a strict first tier in every cell: work of a higher-priority
 objective ranks first and interrupts.
