@@ -39,7 +39,7 @@ from impetus.eval.held_out import (
     TRIAGE,
     VERIFY,
 )
-from impetus.eval.llm.planner import Tool, Workshop, amounts, judge
+from impetus.eval.llm.planner import AGENT_MEASURES, Tool, Workshop, agent_row, amounts, judge
 from impetus.eval.llm.world import ModelWorld
 from impetus.eval.metrics import measure
 from impetus.eval.policies import POLICIES, systems
@@ -333,28 +333,13 @@ def _tables(found: Sequence[Result]) -> list[str]:
     return lines
 
 
-AGENT_MEASURES = (
-    "tasks",
-    "failed tasks",
-    "tool calls",
-    "calls to another task's tool",
-    "refused calls",
-    "malformed replies",
-)
-
-
 def _agent_table(agent: Mapping[str, Counter[str]]) -> list[str]:
     lines = [
         "| Agent, per policy | " + " | ".join(m.capitalize() for m in AGENT_MEASURES) + " |",
         "|---|" + "---|" * len(AGENT_MEASURES),
     ]
     for policy, counts in agent.items():
-        tasks = counts["tasks"]
-        cells = []
-        for m in AGENT_MEASURES:
-            share = f" ({counts[m] / tasks:.0%})" if m == "failed tasks" and tasks else ""
-            cells.append(f"{counts[m]}{share}")
-        lines.append(f"| {policy} | " + " | ".join(cells) + " |")
+        lines.append(f"| {policy} | {agent_row(counts)} |")
     return lines
 
 

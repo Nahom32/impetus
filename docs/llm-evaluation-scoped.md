@@ -33,10 +33,10 @@ the same host. Each figure is the mean ± standard deviation over 3 sample(s).
 | ticket needing a reproduction | impetus | 0.667 ± 0.58 (n=3, 0 to 1) | 4.67 ± 0.58 (n=3, 4 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.83 ± 1 (n=3, 4.25 to 6) | 1.2e+04 ± 1.2e+03 (n=3, 10690 to 12838) |
 | ticket needing a reproduction | task queue | 0.667 ± 0.58 (n=3, 0 to 1) | 5 ± 1 (n=3, 4 to 6) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4.67 ± 0.25 (n=3, 4.41667 to 4.91667) | 1.04e+04 ± 4.2e+03 (n=3, 5756 to 13988) |
 
-| Agent, per system | Tasks | Failed tasks | Tool calls | Calls to another task's tool | Refused calls | Malformed replies |
-|---|---|---|---|---|---|---|
-| impetus | 104 | 21 (20%) | 139 | 1 | 8 | 7 |
-| task queue | 96 | 2 (2%) | 98 | 0 | 7 | 9 |
+| Agent, per system | Tasks | Did its work, reported failure | Failed tasks | ... ended by the host | Tool calls | Calls to another task's tool | Refused calls | Malformed replies |
+|---|---|---|---|---|---|---|---|---|
+| impetus | 104 | 20 | 1 (1%) | 1 | 139 | 1 | 8 | 7 |
+| task queue | 96 | 2 | 0 (0%) | 0 | 98 | 0 | 7 | 9 |
 
 ## gemini/gemini-3.8-flash
 
@@ -65,10 +65,10 @@ the same host. Each figure is the mean ± standard deviation over 3 sample(s).
 | ticket needing a reproduction | impetus | 0.667 ± 0.58 (n=3, 0 to 1) | 3 ± 0 (n=3, 3 to 3) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 4 ± 0 (n=3, 4 to 4) | 2.1e+03 ± 1.3e+02 (n=3, 2018 to 2248) |
 | ticket needing a reproduction | task queue | 0 ± 0 (n=3, 0 to 0) | 5 ± 0 (n=3, 5 to 5) | 0 ± 0 (n=3, 0 to 0) | 0 ± 0 (n=3, 0 to 0) | 1 ± 0 (n=3, 1 to 1) | 6.42 ± 0 (n=3, 6.41667 to 6.41667) | 3.43e+03 ± 2e+02 (n=3, 3268 to 3646) |
 
-| Agent, per system | Tasks | Failed tasks | Tool calls | Calls to another task's tool | Refused calls | Malformed replies |
-|---|---|---|---|---|---|---|
-| impetus | 98 | 13 (13%) | 99 | 0 | 0 | 0 |
-| task queue | 96 | 0 (0%) | 96 | 0 | 0 | 0 |
+| Agent, per system | Tasks | Did its work, reported failure | Failed tasks | ... ended by the host | Tool calls | Calls to another task's tool | Refused calls | Malformed replies |
+|---|---|---|---|---|---|---|---|---|
+| impetus | 98 | 13 | 0 (0%) | 0 | 99 | 0 | 0 | 0 |
+| task queue | 96 | 0 | 0 (0%) | 0 | 96 | 0 | 0 | 0 |
 
 ## Model use
 

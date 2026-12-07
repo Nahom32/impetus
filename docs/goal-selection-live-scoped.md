@@ -22,11 +22,11 @@ both objectives are; a partial delivery is judged by the judge model.
 | fifo | 3 of 15 | 2.17 | 10.85 | 0 | 0 | 0.00 |
 | deadline scheduler | 12 of 15 | 2.96 | 3.70 | 30 | 6 | 0.25 |
 
-| Agent, per policy | Tasks | Failed tasks | Tool calls | Calls to another task's tool | Refused calls | Malformed replies |
-|---|---|---|---|---|---|---|
-| impetus | 132 | 0 (0%) | 132 | 0 | 1 | 14 |
-| fifo | 69 | 0 (0%) | 69 | 0 | 5 | 6 |
-| deadline scheduler | 135 | 0 (0%) | 135 | 0 | 0 | 9 |
+| Agent, per policy | Tasks | Did its work, reported failure | Failed tasks | ... ended by the host | Tool calls | Calls to another task's tool | Refused calls | Malformed replies |
+|---|---|---|---|---|---|---|---|---|
+| impetus | 132 | 0 | 0 (0%) | 0 | 132 | 0 | 1 | 14 |
+| fifo | 69 | 0 | 0 (0%) | 0 | 69 | 0 | 5 | 6 |
+| deadline scheduler | 135 | 0 | 0 (0%) | 0 | 135 | 0 | 0 | 9 |
 
 ## gemini/gemini-3.8-flash: Level 3: the model does the work
 
@@ -44,11 +44,11 @@ both objectives are; a partial delivery is judged by the judge model.
 | fifo | 3 of 15 | 2.17 | 10.85 | 0 | 0 | 0.00 |
 | deadline scheduler | 12 of 15 | 2.96 | 3.70 | 30 | 6 | 0.25 |
 
-| Agent, per policy | Tasks | Failed tasks | Tool calls | Calls to another task's tool | Refused calls | Malformed replies |
-|---|---|---|---|---|---|---|
-| impetus | 132 | 0 (0%) | 132 | 0 | 0 | 0 |
-| fifo | 69 | 0 (0%) | 69 | 0 | 0 | 0 |
-| deadline scheduler | 135 | 0 (0%) | 135 | 0 | 0 | 0 |
+| Agent, per policy | Tasks | Did its work, reported failure | Failed tasks | ... ended by the host | Tool calls | Calls to another task's tool | Refused calls | Malformed replies |
+|---|---|---|---|---|---|---|---|---|
+| impetus | 132 | 0 | 0 (0%) | 0 | 132 | 0 | 0 | 0 |
+| fifo | 69 | 0 | 0 (0%) | 0 | 69 | 0 | 0 | 0 |
+| deadline scheduler | 135 | 0 | 0 (0%) | 0 | 135 | 0 | 0 | 0 |
 
 ## Model use
 

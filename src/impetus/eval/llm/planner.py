@@ -100,6 +100,9 @@ class _Job:
     and how much this call takes (a re-ramp included in the first)."""
     carried: dict[str, float] = field(default_factory=dict)
     """Progress on tools this task did not call, kept for the next one."""
+    by_agent: bool = False
+    """Whether the agent ended the task with a readable finish (not the host,
+    for an unreadable reply or the turn limit)."""
 
 
 class PlannerHost:
@@ -243,6 +246,7 @@ class PlannerHost:
                     result = (JobStatus.FAILED, f"malformed finish: {exc}", {})
                     break
                 result = (JobStatus.SUCCEEDED if succeeded else JobStatus.FAILED, summary, data)
+                entry.by_agent = True
                 break
             name = str(action.get("tool"))
             tool = tools.get(name)
@@ -409,9 +413,17 @@ class Workshop:
         return total
 
     def agent_counts(self) -> dict[str, int]:
-        """How the agent did its tasks: tasks given and failed, tool calls made,
-        calls to a tool serving another task's capability (made, or refused as
-        not offered), calls refused by the allowance, and unreadable replies."""
+        """How the agent did its tasks (``AGENT_MEASURES``).
+
+        A task the agent itself finished as not succeeded after a call to a tool
+        serving its capability did its work and reported failure (a check that
+        found the results inconsistent, say, where the domain's own scripted
+        check reports success): it counts as ``did its work, reported failure``,
+        not as a failed task. Failed tasks are the rest of those not succeeded:
+        those whose own tool the agent never ran (it was refused, or not called),
+        and those the host ended (an unreadable reply, or no finish within the
+        turn limit).
+        """
         host = self.host
         capability = {a: e.brief.capability for a, e in host._jobs.items()}
         serves = {n: t.capabilities for n, t in host._tools.items()}
@@ -419,14 +431,41 @@ class Workshop:
             bool(serves[c.tool]) and capability[c.attempt_id] not in serves[c.tool]
             for c in host.calls
         )
+        worked = {c.attempt_id for c in host.calls if capability[c.attempt_id] in serves[c.tool]}
+        failed = [e for e in host._jobs.values() if e.job.status is JobStatus.FAILED]
+        found = sum(e.by_agent and e.brief.attempt_id in worked for e in failed)
         return {
             "tasks": len(host._jobs),
-            "failed tasks": sum(e.job.status is JobStatus.FAILED for e in host._jobs.values()),
+            "did its work, reported failure": found,
+            "failed tasks": len(failed) - found,
+            "... ended by the host": sum(not e.by_agent for e in failed),
             "tool calls": len(host.calls),
             "calls to another task's tool": off_task + len(host.unoffered),
             "refused calls": len(host.refused),
             "malformed replies": len(host.malformed),
         }
+
+
+AGENT_MEASURES = (
+    "tasks",
+    "did its work, reported failure",
+    "failed tasks",
+    "... ended by the host",
+    "tool calls",
+    "calls to another task's tool",
+    "refused calls",
+    "malformed replies",
+)
+"""The agent table's columns, in order, as ``Workshop.agent_counts`` names them."""
+
+
+def agent_row(counts: Mapping[str, int]) -> str:
+    """One row's cells for the agent table, failed tasks with their share."""
+    tasks = counts["tasks"]
+    return " | ".join(
+        f"{counts[m]}" + (f" ({counts[m] / tasks:.0%})" if m == "failed tasks" and tasks else "")
+        for m in AGENT_MEASURES
+    )
 
 
 # -------------------------------------------------------------------- judging
