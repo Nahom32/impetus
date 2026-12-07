@@ -293,7 +293,12 @@ class GoalStore(Protocol):
         ...
 
     def load_snapshot(self, snapshot_id: SnapshotId) -> Snapshot | None:
-        """A recorded snapshot, as of when it was first recorded."""
+        """A recorded snapshot, as of when it was first recorded.
+
+        Snapshots are stored by content, so a state seen again later keeps the
+        time it was first recorded. A decision depends on its own time: to see a
+        decision's state as it was decided, use ``trace.at_decision_time``.
+        """
         ...
 
     def events_for(self, goal_id: GoalId) -> Sequence[Event]:
