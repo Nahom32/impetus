@@ -39,6 +39,7 @@ from impetus.core.records import (
     Objective,
     Outcome,
     OutcomeStatus,
+    Proposal,
     Provenance,
     WakeAt,
     WakeCondition,
@@ -331,6 +332,34 @@ def encode_budgets(budgets: Mapping[ObjectiveId, Budget]) -> JSON:
 
 def decode_budgets(data: JSON) -> dict[ObjectiveId, Budget]:
     return {ObjectiveId(k): decode_budget(v) for k, v in data.items()}
+
+
+def encode_proposal(proposal: Proposal) -> JSON:
+    return {
+        "objective_id": proposal.objective_id,
+        "target_outcome": proposal.target_outcome,
+        "proposed_by": proposal.proposed_by,
+        "evidence": [encode_evidence(e) for e in proposal.evidence],
+        "success_check": proposal.success_check,
+        "expected_benefit": proposal.expected_benefit,
+        "required_capability": proposal.required_capability,
+        "estimated_cost": encode_usage(proposal.estimated_cost),
+        "unlocks": sorted(proposal.unlocks),
+    }
+
+
+def decode_proposal(data: JSON) -> Proposal:
+    return Proposal(
+        objective_id=ObjectiveId(data["objective_id"]),
+        target_outcome=data["target_outcome"],
+        proposed_by=data["proposed_by"],
+        evidence=tuple(decode_evidence(e) for e in data["evidence"]),
+        success_check=data["success_check"],
+        expected_benefit=data["expected_benefit"],
+        required_capability=data["required_capability"],
+        estimated_cost=decode_usage(data["estimated_cost"]),
+        unlocks=frozenset(data["unlocks"]),
+    )
 
 
 def encode_alternative(alternative: Alternative) -> JSON:

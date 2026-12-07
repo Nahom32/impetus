@@ -18,8 +18,10 @@ from impetus.core.records import (
     WakeAt,
     WakeOnJob,
 )
+from impetus.store.sqlite.connection import connect
+from impetus.store.sqlite.migrator import load_migrations, migrate
 from impetus.store.sqlite.store import SQLiteGoalStore
-from tests.factories import JOB, NOW, OBJ, evidence, goal, objective
+from tests.factories import JOB, NOW, OBJ, evidence, goal, objective, proposal
 
 
 def open_store(path: Path) -> SQLiteGoalStore:
@@ -129,3 +131,38 @@ def test_other_connections_see_only_committed_state(tmp_path: Path) -> None:
             uow.save_goal(goal("a", GoalState.READY))
             assert reader.snapshot().goal(GoalId("a")).state is GoalState.CANDIDATE
         assert reader.snapshot().goal(GoalId("a")).state is GoalState.READY
+
+
+def test_a_decision_keeps_the_proposals_it_was_made_from(tmp_path: Path) -> None:
+    path = tmp_path / "impetus.db"
+    considered = (proposal("validate finished runs"), proposal("recheck the comparison"))
+    with open_store(path) as store, store.transaction() as uow:
+        uow.save_objective(objective())
+        uow.record_decision(
+            Decision(
+                id=DecisionId("dec_1"),
+                trigger=EventId("evt_1"),
+                action=DecisionAction.WAIT,
+                rationale="waiting on the runs",
+                decided_at=NOW,
+                budgets={OBJ: objective().budget},
+                proposals=considered,
+            )
+        )
+    with open_store(path) as store:
+        assert store.decisions()[0].proposals == considered
+
+
+def test_decisions_recorded_before_proposals_were_kept_have_none(tmp_path: Path) -> None:
+    path = tmp_path / "impetus.db"
+    conn = connect(path)
+    migrate(conn, load_migrations()[:4])  # the schema before decisions kept proposals
+    conn.execute(
+        "INSERT INTO decisions (id, trigger_id, action, decided_at, rationale, budgets,"
+        " alternatives) VALUES ('dec_1', 'evt_1', 'wait', ?, 'waiting', '{}', '[]')",
+        (NOW.isoformat(),),
+    )
+    conn.close()
+    with open_store(path) as store:
+        [old] = store.decisions()
+        assert old.proposals == ()

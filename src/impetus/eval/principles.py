@@ -10,10 +10,10 @@ goal selection. Nothing about impetus's behaviour changes.
    back; the decision does not depend on the order in which appraisal produced
    its proposals. Checked by deciding again with the proposals reversed.
 2. **Reciprocal state simulation.** Another process can take over the agent's
-   state and continue exactly. Checked by replaying every decision from its
-   recorded snapshot (content as recorded, at the decision's own time) with a
-   separately built arbiter, and by checking the recorded content matches what
-   the decision saw.
+   state and continue exactly. Checked by replaying every decision from the
+   store alone (``trace.replay``: its recorded trigger, its snapshot at its
+   own time, and its recorded proposals) with a separately built arbiter, and
+   by checking the recorded snapshot matches what the decision saw.
 3. **Parallel compositionality.** Objectives run together deliver what each
    delivers alone, except where they compete for the agent's attention.
    Measured by running each objective of a multi-objective scenario alone.
@@ -24,10 +24,11 @@ goal selection. Nothing about impetus's behaviour changes.
    through its authority. Checked over every snapshot a decision saw.
 
 Principles 1, 2, and 5 are expected to hold by construction; 3 and 4 are
-measured. The checks need each decision's inputs (its trigger, snapshot, and
-proposals), which the loop does not record, so ``RecordingImpetus`` wraps the
-agent's arbiter to capture them. That reaches into the agent's private
-``_arbiter``; it is confined to this module and changes nothing it observes.
+measured. Replay needs only the store; but checking that the recorded snapshot
+is what the decision actually saw needs the snapshot the arbiter was given, so
+``RecordingImpetus`` wraps the agent's arbiter to capture each call. That
+reaches into the agent's private ``_arbiter``; it is confined to this module
+and changes nothing it observes.
 """
 
 from collections.abc import Callable, Sequence
@@ -36,6 +37,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from impetus import trace
 from impetus.arbiter.selection import Selection
 from impetus.core.ids import DecisionId, GoalId, ObjectiveId
 from impetus.core.lifecycle import GoalState
@@ -104,10 +106,11 @@ class Checked:
     recorded_matches: bool
     """The recorded snapshot's content is what the decision saw."""
     replays: bool
-    """A separately built arbiter, given the recorded snapshot at the decision's
-    time, makes the same decision."""
+    """A separately built arbiter, given only what the store recorded (trigger,
+    snapshot at the decision's time, proposals), makes the same decision."""
     order_free: bool
-    """Deciding again with the proposals in reverse order gives the same decision."""
+    """Deciding again with the recorded proposals in reverse order gives the
+    same decision."""
     detail: str = ""
 
 
@@ -153,28 +156,26 @@ class RecordingImpetus(ImpetusSystem):
         call = next(
             c
             for c in reversed(self.calls)
-            if replace(c.decision, snapshot_id=decision.snapshot_id, budgets=decision.budgets)
+            if replace(
+                c.decision,
+                snapshot_id=decision.snapshot_id,
+                budgets=decision.budgets,
+                proposals=decision.proposals,
+            )
             == decision
         )
-        assert decision.snapshot_id is not None
         assert self._replayer is not None
-        loaded = self.runtime.store.load_snapshot(decision.snapshot_id)
-        assert loaded is not None
-        matches = codec.encode_snapshot(loaded) == codec.encode_snapshot(call.snapshot)
-        # A recorded snapshot is stored by content, so an identical state seen
-        # again keeps the time it was first recorded: replay at the decision's time.
-        at = Snapshot(
-            taken_at=decision.decided_at,
-            objectives=loaded.objectives.values(),
-            goals=loaded.goals.values(),
-        )
+        store = self.runtime.store
+        [recorded] = [d for d in store.decisions() if d.id == decision.id]
+        made = trace.inputs(store, recorded)
+        matches = codec.encode_snapshot(made.snapshot) == codec.encode_snapshot(call.snapshot)
         expected = _essence(decision, call.snapshot)
-        replayed = self._replayer.decide(call.trigger, at, call.proposals, call.capabilities)
+        replayed = trace.replay(store, recorded, self._replayer, call.capabilities)
         reversed_ = self._replayer.decide(
-            call.trigger, at, tuple(reversed(call.proposals)), call.capabilities
+            made.trigger, made.snapshot, tuple(reversed(made.proposals)), call.capabilities
         )
-        replays = _essence(replayed, at) == expected
-        order_free = _essence(reversed_, at) == expected
+        replays = _essence(replayed, made.snapshot) == expected
+        order_free = _essence(reversed_, made.snapshot) == expected
         detail = ""
         if not replays:
             detail = f"replayed {replayed.action}: {replayed.rationale}"
@@ -409,7 +410,7 @@ def render(results: Sequence[Result]) -> str:
         f" order gives the same decision | {held(lambda c: c.order_free)} |",
         "| 2. Reciprocal state simulation | The recorded snapshot is what the decision saw"
         f" | {held(lambda c: c.recorded_matches)} |",
-        "| | A separately built arbiter replays the decision from its recorded snapshot"
+        "| | A separately built arbiter replays the decision from the store alone"
         f" | {held(lambda c: c.replays)} |",
         "| 3. Parallel compositionality | Each objective delivers the same verdict run"
         " together as alone (multi-objective scenarios)"

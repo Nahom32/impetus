@@ -657,6 +657,9 @@ class Decision:
     alternatives: tuple[Alternative, ...] = ()
     snapshot_id: SnapshotId | None = None
     """The recorded state the decision was made from."""
+    proposals: tuple[Proposal, ...] = ()
+    """The proposals the decision was made from, as the motives made them.
+    With the snapshot and the trigger, everything needed to replay it."""
 
     def __post_init__(self) -> None:
         _require_text("rationale", self.rationale)

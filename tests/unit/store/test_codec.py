@@ -26,7 +26,7 @@ from impetus.core.records import (
 )
 from impetus.core.snapshot import Snapshot
 from impetus.store import codec
-from tests.factories import NOW, evidence, goal, objective
+from tests.factories import NOW, evidence, goal, objective, proposal
 
 
 def roundtrip_json(value: object) -> Any:
@@ -213,3 +213,12 @@ def test_nan_refused() -> None:
 
 def test_dumps_is_canonical() -> None:
     assert codec.dumps({"b": 1, "a": [1, 2]}) == '{"a":[1,2],"b":1}'
+
+
+def test_proposal() -> None:
+    made = proposal(
+        unlocks=frozenset({"comparison", "report"}),
+        estimated_cost=Usage(gpu_hours=1.5, usd=2),
+        evidence=(evidence(refs=("split-A",), data={"n": 3}),),
+    )
+    assert codec.decode_proposal(roundtrip_json(codec.encode_proposal(made))) == made
