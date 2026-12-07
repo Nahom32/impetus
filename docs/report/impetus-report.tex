@@ -509,7 +509,11 @@ deduplicated only by outcome text, with no admission; (2)~one task at a time,
 first in first out, waiting for each job; (3)~a budget guard that stops starting
 tasks once spending reaches the limit, without reservations; (4)~delivery when
 the queue drains or the guard stops it; and (5)~at-least-once recovery, re-queuing
-tasks that were running at a crash.
+tasks that were running at a crash. Two further baselines, added after the main
+results and pre-registered, separate these behaviours from goal selection
+(\cref{sec:concurrent}): a \emph{concurrent queue}, the same queue starting every
+queued task at once, and FIFO on \impetus{}'s own executor, with its admission,
+reservations, concurrency, and exactly-once dispatch.
 
 \subsection{Domains and scenarios}
 
@@ -772,6 +776,57 @@ received the workaround after 10 minutes from \impetus{} against four hours from
 the queue, which waited on logs before anything else (2). On the single run, both
 systems did identical work in identical time; \impetus{}'s only overhead was five
 recorded decisions (RQ4).
+
+\subsection{Concurrent baselines}
+\label{sec:concurrent}
+
+Because the queue runs one task at a time, part of \impetus{}'s advantage in time
+to deliver could be concurrency rather than goal selection. A pre-registered test
+ran the eight scenarios with two further systems, each adding one group of
+mechanisms (\cref{tab:concurrent}): the concurrent queue adds concurrency; FIFO on
+the shared executor adds admission, reservations, and exactly-once dispatch, and
+differs from \impetus{} only in choosing goals by arrival, never interrupting,
+and delivering when its work is drained. Level~2, replayed on the re-asked world
+with both models, gave the same verdicts and hours as simulation in every sample.
+Every predicted verdict held.
+
+The time gap is concurrency. The concurrent queue delivered three agreeing runs
+in 4\,h\,30, as \impetus{} did, against 7\,h\,00 for the queue, and matched
+\impetus{} wherever both were valid except after a crash, where its at-least-once
+restart sent the request for logs again and waited three more hours for them
+(the one missed prediction). FIFO on the shared executor matched \impetus{}'s
+hours in every scenario. The validity gap is not concurrency: the concurrent
+queue was valid in the same four scenarios as the queue, and starting everything
+at once made its restarts worse (9 duplicated jobs against 4). The execution
+mechanisms added one valid delivery and removed every overrun and duplicate.
+The remaining three, the worked examples and the reproduction ticket, are
+\impetus{}'s stopping rule: where the work an objective needs does not fit the
+budget, it delivers what does and states the gap, while FIFO delivered an
+incomplete result as if it were complete. In these single-objective scenarios,
+\impetus{}'s ranking and switching changed neither time nor validity; they matter
+where objectives compete (\cref{sec:selection}).
+
+\begin{table}[t]
+\centering\small
+\caption{Concurrent baselines on the eight main scenarios: valid deliveries in
+simulation and at Level~2 (21 scenario--samples per model, identical for both
+models), overruns and duplicated jobs in simulation, and hours to deliver three
+agreeing runs and the ticket with a crash.}
+\label{tab:concurrent}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}l cc cc cc@{}}
+\toprule
+ & \multicolumn{2}{c}{Valid} & & & \multicolumn{2}{c}{Hours} \\
+\cmidrule(lr){2-3}\cmidrule(lr){6-7}
+System & Sim. & L2 & Over & Dup. & 3 runs & Ticket, crash \\
+\midrule
+task queue & 4 & 9 & 4 & 4 & 7.00 & 5.83 \\
+concurrent queue & 4 & 9 & 4 & 9 & 4.50 & 5.42 \\
+FIFO, shared executor & 5 & 12 & 0 & 0 & 4.50 & 4.25 \\
+\impetus{} & \textbf{8} & \textbf{21} & 0 & 0 & 4.50 & 4.25 \\
+\bottomrule
+\end{tabular}}
+\end{table}
 
 \subsection{Level 1: interpretation}
 
@@ -1471,10 +1526,11 @@ on, improving interpretation is likely to yield more than refining ranking.
 \label{sec:limits}
 
 \begin{itemize}
-  \item \textbf{One baseline.} The queue is one reasonable reconstruction. A
-  concurrent queue would close the time gap on independent jobs, and one with
-  admission or reservations would avoid some overruns. Each observed difference
-  traces to one of its five behaviours, which bounds the claim.
+  \item \textbf{Baselines.} The queue is one reasonable reconstruction. A
+  concurrent queue closes its time gap but not its validity gap, and FIFO with
+  \impetus{}'s admission and reservations avoids every overrun
+  (\cref{sec:concurrent}); stronger competitors, such as an agent managing its
+  own task list in context, remain untested.
   \item \textbf{Two models, three samples, one judge.} Spreads are coarse, and the
   judge is itself a model (MiniMax~M3) that also judges its own runs.
   \item \textbf{Simulated world and tools.} Levels~2 and~3 simulate the world and
@@ -1513,7 +1569,10 @@ and transactional dispatch turned four invalid deliveries into valid ones in
 simulation, held that advantage with two real models simulating the world, and
 nearly doubled the success of a language-model agent doing the work (16 and 18 of
 18 against 9 of 18), an advantage that held on a host that offers each task
-only its own tools and defines success (17 and 18 against 11 and 9). With execution itself held equal, explicit goal selection
+only its own tools and defines success (17 and 18 against 11 and 9). A
+concurrent queue closed the time gap but not the validity gap, which comes from
+admission, reservations, exactly-once dispatch, and honest partial delivery.
+With execution itself held equal, explicit goal selection
 still delivered validly in more scenarios than a preemptive deadline scheduler
 and FIFO (5 against 4 and 1), at the lowest cost, by stopping work that had
 become worthless and stating what the budget could not cover; with a host that
@@ -1528,9 +1587,9 @@ tasks with independent jobs, conflicting evidence, binding budgets, and crashes.
 
 Future work will (i)~add independent judges and further models, with more
 samples where spreads are wide; (ii)~improve interpretation of noisy text and
-calibrate the similarity layer; (iii)~ablate each mechanism against stronger
-baselines, including a concurrent queue, a queue with reservations, and an agent
-managing its own task list in context; (iv)~integrate a production claw-style
+calibrate the similarity layer; (iii)~ablate each of \impetus{}'s own rules
+(hysteresis, urgency, deliverables unlocked, partial delivery) and compare against
+an agent managing its own task list in context; (iv)~integrate a production claw-style
 harness on real tools, including a security analysis of a durable decision layer
 \cite{li2026defensible}; (v)~design a switching rule that judges competing
 objectives' deadlines jointly and counts the progress of running work, and test
@@ -1583,6 +1642,8 @@ uv run impetus eval --llm --world checked \
     --model asicloud/minimax/minimax-m3 \
     --model gemini/gemini-3.8-flash \
     --output docs/llm-evaluation-world-checked.md
+uv run impetus eval --concurrent-baselines \
+    --output docs/concurrent-baselines-results.md
 uv run impetus eval --goal-selection \
     --output docs/goal-selection-results.md
 uv run impetus eval --goal-selection --llm \
@@ -1625,7 +1686,9 @@ pre-registrations in \code{docs/main-eval-scoped.md} and
 \code{docs/define-success.md}; Level~2 with the world re-asked is in
 \code{docs/llm-evaluation-world-checked-runs.json} and
 \code{eval/cassettes/world-checked/}, with its pre-registration in
-\code{docs/world-checked.md}; the goal-selection experiment's are in
+\code{docs/world-checked.md}; the concurrent baselines' replies are in
+\code{eval/cassettes/concurrent/}, with their pre-registration in
+\code{docs/concurrent-baselines.md}; the goal-selection experiment's are in
 \code{docs/goal-selection-live-runs.json} and \code{eval/cassettes/goal-selection/},
 and on the scoped host in \code{docs/goal-selection-live-scoped-runs.json} and
 \code{eval/cassettes/goal-selection-scoped/}, with its pre-registration in
