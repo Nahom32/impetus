@@ -284,6 +284,10 @@ class GoalStore(Protocol):
         """Whether an event with this ID has been recorded (and committed)."""
         ...
 
+    def event(self, event_id: EventId) -> Event | None:
+        """The recorded (and committed) event with this ID, e.g. a decision's trigger."""
+        ...
+
     def decisions(self) -> Sequence[Decision]:
         """All recorded decisions, oldest first."""
         ...

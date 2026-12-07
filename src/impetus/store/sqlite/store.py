@@ -520,6 +520,11 @@ class SQLiteGoalStore:
                 is not None
             )
 
+    def event(self, event_id: EventId) -> Event | None:
+        with self._read() as conn:
+            row = conn.execute("SELECT body FROM events WHERE id = ?", (event_id,)).fetchone()
+        return None if row is None else codec.decode_event(codec.loads(row["body"]))
+
     def decisions(self) -> Sequence[Decision]:
         with self._read() as conn:
             return [

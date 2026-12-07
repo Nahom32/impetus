@@ -313,6 +313,17 @@ def test_has_event_sees_only_committed_events(store: GoalStore) -> None:
     assert not store.has_event(EventId("evt_2"))
 
 
+def test_an_event_can_be_read_back_by_its_id(store: GoalStore) -> None:
+    recorded = event(goal_id=A)
+    assert store.event(EventId("evt_1")) is None
+    with store.transaction() as uow:
+        uow.record_event(recorded)
+        with pytest.raises(StoreError, match="unit of work"):
+            store.event(EventId("evt_1"))
+    assert store.event(EventId("evt_1")) == recorded
+    assert store.event(EventId("evt_2")) is None
+
+
 def test_events_for_a_goal_in_recording_order(store: GoalStore) -> None:
     with store.transaction() as uow:
         uow.record_event(event("evt_2", goal_id=A))

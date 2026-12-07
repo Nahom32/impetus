@@ -198,6 +198,9 @@ class MemoryGoalStore:
     def has_event(self, event_id: EventId) -> bool:
         return event_id in self._committed().events
 
+    def event(self, event_id: EventId) -> Event | None:
+        return self._committed().events.get(event_id)
+
     def decisions(self) -> Sequence[Decision]:
         return list(self._committed().decisions.values())
 
