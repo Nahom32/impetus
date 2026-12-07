@@ -112,8 +112,13 @@ workflows showed that stricter switching rules miss deadlines: judging threat on
 an objective's remaining work met every warranted switch on the second workflow
 and missed two of four on the third, where competing objectives each looked safe
 alone. The third workflow also exposed three defects in how the core handled
-concurrent work, now fixed. The original rule, which never missed a deadline in
-fifteen held-out scenarios, remains the default. The
+concurrent work, now fixed. A fourth pre-registered test, in the research and
+support domains with the agent's own work made foreground, confirmed every
+prediction: the default interrupted in time wherever a switch was warranted,
+with a recorded rationale, and resumed suspended work from its checkpoint. The
+original rule, which never missed a deadline in twenty-three held-out
+scenarios, at the cost of seven unwarranted interruptions, remains the
+default. The
 gains concentrate in long tasks with independent jobs, conflicting evidence,
 binding budgets, and crashes; on short linear tasks the layer is nearly free but
 confers no benefit.
@@ -171,7 +176,8 @@ work on; the host planner owns execution. We make four contributions:
   workflow whose scenarios, predictions, and win criteria were committed before
   it was built, we measure what explicit commitment and reconsideration add
   beyond reliable execution, in simulation and with language models, and test
-  refinements of the switching rule on two further pre-registered workflows.
+  refinements of the switching rule on two further pre-registered workflows
+  and interruption and resumption in the two original domains.
 \end{enumerate}
 
 % =================================================================== 2
@@ -1171,6 +1177,93 @@ A rule that avoids unwarranted switches without missing deadlines needs at
 least to judge competing objectives' deadlines jointly and to count the
 progress of running work.
 
+\subsection{Interruption and resumption in the original domains}
+\label{sec:domains}
+
+The three held-out workflows each used a new pack. The research and support
+packs of \cref{sec:method} could not show interruption at all, for two
+reasons: each of their scenarios has one objective, and every skill is an
+external job, as if the agent's attention were unlimited, so there is never
+anything to pause. We therefore ran a fourth pre-registered test, in these two
+domains, of the default rule alone: does it interrupt for a better reason,
+with a recorded rationale, resume suspended work at the right event, and stop
+within budget?
+
+\paragraph{Pack options.} Each pack gained an option, off by default, that
+makes the agent's own work foreground: validating results and searching papers
+in research; searching known issues, replying, diagnosing, and reproducing in
+support. Runs, log requests, and feature requests stay external. Research also
+gained per-objective explainer lists, so that two comparisons can run side by
+side. With the options off, every earlier report and recorded run regenerates
+byte for byte, the declared break condition.
+
+\paragraph{Scenarios.} In research, comparison~1 (explainers A, B, and C; due
+10:00) is validating its first two runs (90\,min, foreground) when
+comparison~2 (two 30-minute runs) is requested at 1:15; its recheck (90\,min)
+becomes ready at 1:45, with 45 minutes of the validation left. In support,
+ticket T-1 (due 8:00) is 30 minutes into a 2-hour diagnosis when ticket T-2
+opens at 1:30; T-2's logs arrive at 2:30. In each domain, the second
+objective's terms set the decision: higher priority (R1, S1); a deadline that
+waiting would miss (R2, due 3:35, latest start 2:00; S2, due 5:00, latest
+start 2:44); no deadline pressure (R3, S3); and less slack with no deadline
+threatened (R4, due 6:00; S4, due 7:00), where a switch is unwarranted. The
+default, strict switching, the deadline scheduler, and FIFO ran in simulation;
+lookahead needs an estimate of each objective's remaining work, which neither
+pack provides. The criteria, for the default in each domain, were: every
+warranted switch by its latest start, with a recorded rationale; every
+suspended goal resumed from its checkpoint and delivered; and every objective
+delivered within its budget. Unwarranted switches were to be reported, not
+counted against the criteria, as the default's known cost.
+
+\begin{table}[t]
+\centering\small
+\caption{Two objectives in the research and support domains (R1--R4, S1--S4), in simulation. \emph{In time}: warranted switches made by the latest start; \emph{Unwarr.}: unwarranted switches; credits per valid run.}
+\label{tab:domains}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}X cccc@{}}
+\toprule
+Policy & Valid & In time & Unwarr. & Credits \\
+\midrule
+FIFO & 6/8 & 0/4 & 0 & 11.25 \\
+Deadline scheduler & 8/8 & 4/4 & 3 & 8.84 \\
+Less slack (default) & \textbf{8/8} & \textbf{4/4} & 2 & 8.33 \\
+Strict & 8/8 & 4/4 & 0 & 8.05 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Every prediction held.} All 32 predictions held, including the
+time of every switch and resumption (\cref{tab:domains}), and the default met
+all three criteria in both domains. It switched at 1:45 in R1 and R2 and at
+1:30 in S1; in S2 it switched at 1:30 for T-2's search and at 2:30 for its
+diagnosis, before the latest start of 2:44. Each recorded rationale names the
+work suspended and the deciding tier: priority in R1 and S1, and a threatened
+deadline in R2 and S2 (``delaying it by more than 20~min jeopardizes
+delivery''). Suspended work resumed from its checkpoint as soon as the
+foreground was free: comparison~1's validation at 3:15, when comparison~2's
+recheck finished; T-1's diagnosis at 1:55, while T-2 waited for its logs, and
+at 4:45, after T-2's fix. Every objective was delivered within its budget.
+FIFO missed the second deadline in R2 and S2. The one change after the run
+was to the report, not the system: it first explained the scheduler's
+switches with a decision made in the same instant that only started a job
+alongside; no result changed.
+
+\paragraph{What the domains added.} As predicted, the default made one
+unwarranted switch in each of R4 and S4. Strict switching made none and was
+valid in all eight, as it was not on the editorial and casework workflows.
+Over the four workflows' twenty-three held-out scenarios, switching on less
+slack was valid in all twenty-three, at the cost of seven unwarranted
+switches; strict switching was valid in eighteen with none. Two further
+findings concern what the delivery check does not measure. In S3 and S4, T-2
+never receives the known workaround: within one objective, slack is judged
+per step, so the 2-hour diagnosis outranks the 10-minute search, and once the
+fix is sent the ticket is delivered and the search is no longer needed. The
+fix arrives in time, but in S3 the customer waits until 5:15 for any reply.
+And a recorded rationale names work but not its objective, so with two
+tickets it reads ``switching from `diagnose the problem from the logs' to
+`diagnose the problem from the logs'\,''; the decision records the goal, so
+the objective can be recovered, but the text alone is ambiguous.
+
 % =================================================================== 6
 \section{Discussion}
 \label{sec:discussion}
@@ -1206,10 +1299,11 @@ on scenarios that did not motivate it: the first fix overfitted H2, and only a
 pre-registered test with equal-priority objectives exposed the misses it
 introduced; the second fix, in turn, missed deadlines on a third workflow
 (\cref{sec:third}). The same inspectability made every one of those misses
-predictable from the code before the run. The lesson of the three workflows is
-that interrupting too readily is cheap and interrupting too late is not: the
-eager rule never missed a deadline, and refining it safely requires reasoning
-about objectives jointly rather than one at a time.
+predictable from the code before the run. The lesson of the held-out workflows
+is that interrupting too readily is cheap and interrupting too late is not:
+the eager rule never missed a deadline, in the original domains
+(\cref{sec:domains}) as in the new ones, and refining it safely requires
+reasoning about objectives jointly rather than one at a time.
 
 \paragraph{New workflows find defects that scenarios built for a design do not.}
 Each held-out workflow exposed defects in the core: four in how objectives
@@ -1217,7 +1311,10 @@ competed (\cref{sec:selection}) and three in how concurrent work was handled
 (\cref{sec:third}), each in a situation the earlier scenarios never created,
 such as an external job becoming ready while the agent worked. Pre-registration
 kept these apart from the comparisons: each first run is reported as run, and
-the comparison is made after the fix.
+the comparison is made after the fix. The test in the original domains
+(\cref{sec:domains}) found no defect in the core, but did find a gap no check
+measured: a second customer who never received the known workaround, because
+slack is judged one step at a time.
 
 \paragraph{Overhead is small but real (RQ4).} On linear tasks \impetus{} does the
 same work in the same time and records a handful of decisions; with MiniMax it
@@ -1260,15 +1357,16 @@ on, improving interpretation is likely to yield more than refining ranking.
   judge is itself a model (MiniMax~M3) that also judges its own runs.
   \item \textbf{Simulated world and tools.} Levels~2 and~3 simulate the world and
   tools from short ground-truth descriptions; durations and costs are scripted.
-  \item \textbf{Scale.} Eight scenarios in two domains with one objective each,
-  and fifteen held-out scenarios in three further domains with competing
-  objectives; each workflow is small, and two were rerun after fixes to defects
+  \item \textbf{Scale.} Eight scenarios in two domains with one objective each;
+  fifteen held-out scenarios in three further domains with competing
+  objectives; and eight more with competing objectives in the original two
+  domains. Each workflow is small, and two were rerun after fixes to defects
   their first run exposed.
   \item \textbf{Agent competence at Level~3.} With MiniMax~M3 doing the work, the
   goal-selection experiment produced too few valid runs to compare policies;
   only one model's agent was competent enough for that comparison.
   \item \textbf{Switching rules.} The default, switching on less slack,
-  never missed a deadline in fifteen held-out scenarios but made five
+  never missed a deadline in twenty-three held-out scenarios but made seven
   unwarranted switches; no rule tested both avoids those and meets every
   deadline. The stricter rules were tested in simulation only.
   \item \textbf{Designer as evaluator.} The scenarios follow the design's own
@@ -1292,7 +1390,9 @@ and FIFO (5 against 4 and 1), at the lowest cost, by stopping work that had
 become worthless and stating what the budget could not cover. Its one
 unwarranted interruption led to two stricter switching rules, each tested on a
 workflow that had not shaped it, and each missed deadlines there; the original,
-eager rule, valid in all fifteen held-out scenarios, remains the default. The gains concentrate where agents are most fragile: long
+eager rule, valid in all twenty-three held-out scenarios, including the
+original two domains once they model an agent with one foreground, remains
+the default. The gains concentrate where agents are most fragile: long
 tasks with independent jobs, conflicting evidence, binding budgets, and crashes.
 
 Future work will (i)~add independent judges and further models, with more
@@ -1303,7 +1403,9 @@ managing its own task list in context; (iv)~integrate a production claw-style
 harness on real tools, including a security analysis of a durable decision layer
 \cite{li2026defensible}; (v)~design a switching rule that judges competing
 objectives' deadlines jointly and counts the progress of running work, and test
-it on a fourth held-out workflow, and run the in-context
+it on a further held-out workflow, judge urgency on an objective's remaining
+work so that a quick first response is not displaced by a long step, and run
+the in-context
 agent baseline on the competing-objective workflow; (vi)~extend events to perception, with hysteresis
 on perceived predicates and a salience filter, keeping \impetus{} outside any
 control or safety loop; and (vii)~learn ranking and switching policies from
@@ -1348,6 +1450,8 @@ uv run impetus eval --fresh-workflow --variants \
     --output docs/strict-switching-lookahead.md
 uv run impetus eval --third-workflow \
     --output docs/lookahead-third-results.md
+uv run impetus eval --milestone-domains \
+    --output docs/milestone1-domains-results.md
 uv run impetus eval \
     --plots docs/report/figures
 \end{verbatim}
@@ -1364,7 +1468,8 @@ and its pre-registration, with every amendment and both simulation runs, in
 \code{docs/goal-selection-experiment.md}; the fresh workflow's, with its
 declared fix, in \code{docs/strict-switching-confirmation.md}; and the third
 workflow's, with both runs and the core fixes, in
-\code{docs/lookahead-third-workflow.md}. The replayed evaluation makes 834 MiniMax and 844 Gemini
+\code{docs/lookahead-third-workflow.md}; and the test in the original
+domains, in \code{docs/milestone1-domains.md}. The replayed evaluation makes 834 MiniMax and 844 Gemini
 model calls and 480 embedding calls.
 
 \end{document}
