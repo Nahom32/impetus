@@ -222,3 +222,20 @@ def test_proposal() -> None:
         evidence=(evidence(refs=("split-A",), data={"n": 3}),),
     )
     assert codec.decode_proposal(roundtrip_json(codec.encode_proposal(made))) == made
+
+
+def test_attempt_starts_round_trip_and_change_the_snapshots_identity() -> None:
+    active = goal("a", GoalState.ACTIVE)
+    plain = Snapshot(taken_at=NOW, objectives=[objective()], goals=[active])
+    started = Snapshot(
+        taken_at=NOW, objectives=[objective()], goals=[active], started={active.id: NOW}
+    )
+    encoded = codec.encode_snapshot(started)
+    decoded = codec.decode_snapshot(roundtrip_json(encoded), taken_at=NOW)
+    assert dict(decoded.started) == {active.id: NOW}
+    assert codec.snapshot_id(encoded) != codec.snapshot_id(codec.encode_snapshot(plain))
+
+
+def test_a_snapshot_without_starts_encodes_as_before() -> None:
+    plain = Snapshot(taken_at=NOW, objectives=[objective()], goals=[goal("a")])
+    assert set(codec.encode_snapshot(plain)) == {"objectives", "goals"}

@@ -58,6 +58,7 @@ def at_decision_time(snapshot: Snapshot, decision: Decision) -> Snapshot:
         taken_at=decision.decided_at,
         objectives=snapshot.objectives.values(),
         goals=snapshot.goals.values(),
+        started=snapshot.started,
     )
 
 

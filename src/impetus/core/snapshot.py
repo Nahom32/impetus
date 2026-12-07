@@ -21,19 +21,31 @@ class Snapshot:
     - IDs are unique and every goal's objective and dependencies are present;
     - at most one goal is Active (one foreground goal);
     - at most one open goal exists per deduplication key;
-    - no external job is outstanding on two goals.
+    - no external job is outstanding on two goals;
+    - every goal with a recorded start is in the snapshot, and its start is
+      timezone-aware.
+
+    ``started`` records when a goal's current attempt was dispatched, for the
+    active goal (the stores fill it from its dispatch request), so how far its
+    work has got can be judged from the snapshot alone.
     """
 
-    __slots__ = ("_by_dedup_key", "_goals", "_jobs", "_objectives", "taken_at")
+    __slots__ = ("_by_dedup_key", "_goals", "_jobs", "_objectives", "_started", "taken_at")
 
     taken_at: datetime
     _objectives: Mapping[ObjectiveId, Objective]
     _goals: Mapping[GoalId, Goal]
     _by_dedup_key: Mapping[DedupKey, GoalId]
     _jobs: Mapping[JobId, GoalId]
+    _started: Mapping[GoalId, datetime]
 
     def __init__(
-        self, *, taken_at: datetime, objectives: Iterable[Objective], goals: Iterable[Goal]
+        self,
+        *,
+        taken_at: datetime,
+        objectives: Iterable[Objective],
+        goals: Iterable[Goal],
+        started: Mapping[GoalId, datetime] | None = None,
     ) -> None:
         if taken_at.tzinfo is None:
             raise SnapshotError("taken_at must be timezone-aware")
@@ -67,6 +79,11 @@ class Snapshot:
 
         if len(active) > 1:
             raise SnapshotError(f"more than one active goal: {sorted(active)}")
+        starts = dict(started or {})
+        if unknown := starts.keys() - goal_map.keys():
+            raise SnapshotError(f"start recorded for unknown goals {sorted(unknown)}")
+        if any(at.tzinfo is None for at in starts.values()):
+            raise SnapshotError("attempt starts must be timezone-aware")
 
         set_ = object.__setattr__
         set_(self, "taken_at", taken_at)
@@ -74,6 +91,7 @@ class Snapshot:
         set_(self, "_goals", MappingProxyType(goal_map))
         set_(self, "_by_dedup_key", MappingProxyType(by_key))
         set_(self, "_jobs", MappingProxyType(jobs))
+        set_(self, "_started", MappingProxyType(starts))
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("Snapshot is immutable")
@@ -87,6 +105,15 @@ class Snapshot:
     @property
     def goals(self) -> Mapping[GoalId, Goal]:
         return self._goals
+
+    @property
+    def started(self) -> Mapping[GoalId, datetime]:
+        """When each goal's current attempt was dispatched, where recorded."""
+        return self._started
+
+    def started_at(self, goal_id: GoalId) -> datetime | None:
+        """When ``goal_id``'s current attempt was dispatched, if recorded."""
+        return self._started.get(goal_id)
 
     def objective(self, objective_id: ObjectiveId) -> Objective:
         return self._objectives[objective_id]
