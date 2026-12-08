@@ -7,8 +7,9 @@ a run costs. It follows the install in
 [`gaia2-compatibility.md`](gaia2-compatibility.md) and was made on 2026-12-08
 in `integrations/gaia2/.venv` (ARE 1.2.0, Python 3.13).
 
-No adapter code was written. The spike ran only ARE's own tutorial scenarios,
-never Gaia2's evaluation splits, so nothing was explored on the scenarios the
+No adapter code was written. The spike ran ARE's own tutorial scenarios, and
+the follow-up ran scenarios from the execution and ambiguity splits, never from
+the adaptability or time splits, so nothing was explored on the scenarios the
 pilot will be judged on.
 
 ## Findings
@@ -96,25 +97,144 @@ Read from ARE's source (`are/simulation/agents/default_agent/`):
   That is a concrete hypothesis for the pilot's pre-registration, to be tested
   on Gaia2's adaptability and time splits, not here.
 
+## Follow-up: the open questions
+
+Answered later on 2026-12-08, after `HF_TOKEN` was added to `.env`. Still only
+on splits the pilot won't use (execution, and one ambiguity scenario; see
+below).
+
+- **Notifications.** ARE's scenario runner always uses
+  `VerboseNotificationSystem()` at its default level, MEDIUM, which notifies
+  only some environment changes: for email, `create_and_add_email`,
+  `send_email_to_user_only` and `reply_to_email_from_user`. The tutorial
+  delivers Greg's email with `send_email_to_user`, which MEDIUM doesn't cover,
+  so no notification reached the agent. Whether the adaptability and time
+  scenarios' events use notified methods decides what impetus is told; a
+  mechanical count of their method names can go into the pilot's
+  pre-registration, without reading the scenarios.
+- **Turns.** When ARE loads a Gaia2 scenario for the benchmark, it computes the
+  number of turns from the scenario's event graph (the end-of-turn points among
+  the reference actions). The one-turn stop above was `are-run`'s fallback for
+  scenarios that don't define one.
+- **Gaia2 data.** With `HF_TOKEN`, the execution split (162 MB) downloaded in
+  20 seconds. Its 160 scenarios each have one user task and 6 to 42 reference
+  actions (median 9), and **no mid-task environment events**, so it can't show
+  waiting.
+- **Tokens.** ARE's step logs have `prompt_tokens` and `completion_tokens`
+  fields, but for the `local` provider used here **every value is zero**: ARE's
+  LiteLLM engine doesn't pass the usage back. Tokens have to be counted by
+  wrapping LiteLLM (a success callback in the same process). On
+  `scenario_tutorial` that gave MiniMax 28 calls, about 288,000 tokens (281,000
+  prompt, 7,000 completion) and 148 s, and a pass this time (it failed in the
+  spike). Nearly all of it is prompt, since every step resends the history.
+
+### MiniMax M3 was withdrawn mid-afternoon
+
+**ASI:Cloud stopped serving `minimax/minimax-m3` at 13:56:48 (EAT) on
+2026-12-08.** Every request since returns `400 Bad Request: Model not found`;
+its model list now offers only `minimax/minimax-m3.1-flash` from MiniMax.
+Gemini 3.8 Flash still answers. This affects two runs below:
+
+- **The three-run ambiguity job is confounded.** All its model calls succeeded
+  until 13:56:47 (125 of them) and all failed after (114), and its three runs
+  ended at 13:57. The agent was already looping by then, but the runs ended
+  because the model disappeared, so their verdicts are not a clean measurement.
+- **The measured run measured nothing.** It started at 14:00, after the
+  withdrawal: all 84 of the agent's calls failed, the run ended in 37 seconds,
+  and no tokens were counted (the callback counts only successful calls).
+
+The paper's MiniMax results are unaffected: they replay from recorded replies.
+New live runs, including the pilot, need a model that is still served.
+
+### Tokens for one Gaia2 scenario
+
+Measured after the withdrawal, on the execution split's first scenario
+(`scenario_universe_25_vetd7u`), one run per model with ARE's default agent,
+each model also serving as its own judge. Tokens were counted by wrapping
+`litellm.completion` before ARE imports it, reading each response's usage; no
+call failed. The task: find zip codes in a range of violent-crime rates, save
+the matching properties (or unsave ones already saved), then email the two
+cheapest to relatives.
+
+| | MiniMax M3.1 Flash | Gemini 3.8 Flash |
+|---|---|---|
+| Model calls (agent and judge) | 54 | 33 |
+| Tokens | **2.01 million** (1.98 M prompt, 28 k completion) | **1.11 million** (1.105 M prompt, 4 k completion) |
+| Wall time | 278 s | 220 s |
+| ARE's verdict | Failed: saved and removed one apartment more than the reference | Failed: one of the two required emails did not match the reference |
+
+- **About 33,000 to 37,000 prompt tokens per call.** A Gaia2 universe's tools
+  and data are large, and every step resends them with the history, so one run
+  of one scenario costs about 1 to 2 million tokens, almost all prompt.
+- **Sizing the pilot.** For example, 20 scenarios, 2 systems (ARE's agent with
+  and without impetus) and 3 runs each come to roughly 120 to 240 million
+  tokens per model. The pre-registration has to fix the numbers within a
+  budget.
+- One run per model: an illustration, not a comparison of the models.
+
+### Loading scenarios: from local files
+
+ARE's Hugging Face loader streams the dataset from Hugging Face's CDN on every
+run, ignoring a copy already downloaded. Twice it stalled: once for 3 minutes,
+then on repeated `Read timed out` errors until the loader gave up after 9
+minutes. Written to a local folder (`<folder>/<config>/<split>/<scenario>.json`,
+one record's `data` from the split's Parquet file), the scenario loads in 25 ms
+with `are-benchmark run -d <folder> --config execution --split validation`, and
+an oracle run passes it. **The pilot should download each split once and run
+from local files**, which also avoids Hugging Face's rate limit.
+
+### ARE's runners, and which one the pilot can use
+
+- **`are-benchmark gaia2-run` can't be used for the pilot.** It is ARE's
+  leaderboard-submission runner. It ignores `--hf-config` and `--num_runs`
+  (neither is passed on in ARE 1.2.0), runs configurations in a fixed order
+  (ambiguity, adaptability, execution, search, time, then Agent2Agent and
+  noise phases), always 3 runs per scenario, and stops when `--limit` is
+  reached. Asked for one execution scenario, it ran one **ambiguity** scenario
+  three times, then stopped; nothing from the adaptability or time splits was
+  loaded.
+- **`are-benchmark run` honours its options**: the config, `--limit`,
+  `--num_runs` and `--executor_type`. With `--executor_type thread` the runs
+  stay in one process, so a LiteLLM callback sees every call.
+- **The judge.** ARE's Gaia2 runners judge some checks with a model, by default
+  Llama 3.3 70B through Hugging Face's inference service. Here MiniMax was the
+  judge (`--judge_model`, `--judge_provider local`, `--judge_endpoint`), so no
+  other service was involved. The pilot's pre-registration has to name its
+  judge.
+
+### The ambiguity scenario, three runs
+
+`gaia2-run` ran `scenario_universe_23_iy0pbp` (ambiguity) three times in
+parallel with MiniMax as agent and judge:
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Agent model calls (successful and failed) | 51 | 31 | 43 |
+| ARE's verdict | Failed* | Failed* | Failed* |
+
+\* Confounded: the model was withdrawn at 13:56:48 and the runs ended a minute
+later, after their calls began failing.
+
+- About 22 minutes per run (1,305 s on average); the whole job took 28 minutes.
+- Each failed ARE's action check: the task needed 5 emails sent, and the agent
+  had sent 0 to 2 and added a calendar event it wasn't asked for. Before the
+  withdrawal, repeated "multiple actions in output" format errors were already
+  making it loop.
+- Tokens weren't recorded: ARE's traces hold zeros, and these runs were in
+  separate processes, out of the callback's reach.
+
 ## Still open
 
-1. **Tokens per run.** ARE's exported trace leaves out the agent's logs, so the
-   spike counted model calls but not tokens. ARE records them on each step's
-   log (`prompt_tokens`, `completion_tokens`); reading them needs a small
-   in-process run. The pilot's pre-registration needs these numbers.
-2. **Notifications.** No environment notification reached the MiniMax agent's
-   log; Gemini learned of the email only by waiting. How `are-run` configures
-   ARE's notification system decides what impetus would be told, and needs
-   checking.
-3. **Turns.** `are-run` ends a scenario after one turn by default ("Max
-   iterations reached - Stopping Agent: 1"). The pilot has to set how many
-   turns it allows.
-4. **A real Gaia2 task scenario** still needs a Hugging Face token (`HF_TOKEN`
-   in `.env`), or the splits downloaded once and loaded from local files.
-5. **A sandbox quirk.** Both models hit an ARE file-path error when downloading
-   the email's attachment into the sandbox file system (`music.pdf`: "No such
-   file or directory"). It didn't decide either result, but the pilot should
-   know about it.
+1. **A sandbox quirk.** Both models hit an ARE file-path error when downloading
+   the tutorial email's attachment into the sandbox file system (`music.pdf`:
+   "No such file or directory"). It didn't decide either result, but the pilot
+   should know about it.
+2. **Notified methods on the pilot's splits**, counted mechanically, as part of
+   the pre-registration.
+3. **The pilot's runner**: `are-benchmark run -d` on local files per split, or
+   a small runner of our own, with token counting built in.
+4. **The pilot's models.** MiniMax M3 can no longer be run live, so the pilot
+   has to name the models it uses, and say how they relate to the paper's.
 
 ## Reproducing
 
