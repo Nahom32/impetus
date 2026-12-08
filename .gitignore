@@ -2,6 +2,10 @@ __pycache__/
 **/__pycache__
 *.py[cod]
 .venv/
+**/.venv/
+**/venv/
+# The Gaia2 adapter's own environment (ARE's exact pins; never impetus's)
+integrations/gaia2/.venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
