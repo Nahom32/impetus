@@ -32,9 +32,11 @@ import litellm
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from count_tokens import Counter as TokenCounter
 
+from impetus_are.controller import ImpetusController
 from impetus_are.hook import AlwaysContinue, ControlledEngine, Controller, WaitOnce, attach
 
 CONTROLLERS: dict[str, Callable[[], Controller]] = {
+    "impetus": ImpetusController,
     "continue": AlwaysContinue,
     "wait-once": WaitOnce,  # for testing the wait path
 }
@@ -58,7 +60,7 @@ def install(make_controller: Callable[[], Controller]) -> list[ControlledEngine]
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--system", choices=["A", "B"], required=True)
-    parser.add_argument("--controller", choices=sorted(CONTROLLERS), default="continue")
+    parser.add_argument("--controller", choices=sorted(CONTROLLERS), default="impetus")
     parser.add_argument("--totals", type=Path, help="also write the totals to this JSON file")
     parser.add_argument(
         "are_args", nargs=argparse.REMAINDER, help="are-benchmark arguments, after --"

@@ -222,3 +222,15 @@ def test_a_wait_decision_runs_as_are_s_own_wait_with_no_model_call(tmp_path: Pat
     assert (len(waits_b), len(waits_a)) == (1, 0)  # ARE ran it as the agent's own action
     # The mock agent runs to its step limit; the wait took one step in place of a model call.
     assert b["calls"] == a["calls"] - 1
+
+
+@pytest.mark.skipif(
+    not (LOCAL and (Path(LOCAL) / "execution" / "validation").is_dir()),
+    reason="set GAIA2_LOCAL to a folder prepare_split.py wrote, with the execution split",
+)
+def test_the_impetus_controller_runs_inside_are_end_to_end(tmp_path: Path) -> None:
+    a, b = run_system(tmp_path, "A"), run_system(tmp_path, "B", "impetus")
+    # The mock model's reply is no plan, so impetus waits for nothing: one model
+    # call to read the task, then every step goes ahead as in A.
+    assert b["calls"] == a["calls"] + 1
+    assert b["decisions"] == {"continue": a["calls"]}

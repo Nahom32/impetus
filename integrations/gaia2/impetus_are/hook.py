@@ -153,5 +153,8 @@ class ControlledEngine:
 def attach(agent: Any, controller: Controller) -> ControlledEngine:
     """Put ``controller`` in charge of ``agent`` (an ARE ``BaseAgent``)."""
     engine = ControlledEngine(agent.llm_engine, controller, agent)
+    bind = getattr(controller, "bind", None)
+    if callable(bind):
+        bind(engine.inner)  # a controller may use the agent's own model
     agent.llm_engine = engine
     return engine
