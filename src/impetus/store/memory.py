@@ -8,9 +8,12 @@ swaps the copy in, and rolling back discards it.
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 
 from impetus.core.clock import SystemClock
 from impetus.core.ids import AttemptId, DecisionId, EventId, GoalId, ObjectiveId, SnapshotId
+from impetus.core.ids import attempt_id as attempt_of
+from impetus.core.lifecycle import GoalState
 from impetus.core.protocols import Clock, StoreError
 from impetus.core.records import (
     CancelRequest,
@@ -55,8 +58,21 @@ class _State:
 
     def snapshot(self, clock: Clock) -> Snapshot:
         return Snapshot(
-            taken_at=clock.now(), objectives=self.objectives.values(), goals=self.goals.values()
+            taken_at=clock.now(),
+            objectives=self.objectives.values(),
+            goals=self.goals.values(),
+            started=self._active_start(),
         )
+
+    def _active_start(self) -> dict[GoalId, datetime]:
+        """When the active goal's current attempt was dispatched, from its request."""
+        active = next(
+            (g for g in self.goals.values() if g.state is GoalState.ACTIVE and g.attempts), None
+        )
+        if active is None:
+            return {}
+        request = self.dispatches.get(attempt_of(active.id, active.attempts))
+        return {} if request is None else {active.id: request.requested_at}
 
 
 class MemoryUnitOfWork:
@@ -197,6 +213,9 @@ class MemoryGoalStore:
 
     def has_event(self, event_id: EventId) -> bool:
         return event_id in self._committed().events
+
+    def event(self, event_id: EventId) -> Event | None:
+        return self._committed().events.get(event_id)
 
     def decisions(self) -> Sequence[Decision]:
         return list(self._committed().decisions.values())

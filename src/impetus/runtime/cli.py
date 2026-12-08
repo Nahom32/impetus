@@ -149,6 +149,23 @@ def _parser() -> argparse.ArgumentParser:
         help="run the lookahead rule's test on its third workflow (no model calls)",
     )
     evaluate.add_argument(
+        "--principles",
+        action="store_true",
+        help="check MetaMo's five principles on impetus over the main suite and the held-out"
+        " workflows (no model calls)",
+    )
+    evaluate.add_argument(
+        "--graded",
+        action="store_true",
+        help="run the graded-selection test on the stress suite's primary seeds and the"
+        " held-out workflows (no model calls; docs/graded-selection.md)",
+    )
+    evaluate.add_argument(
+        "--held-back",
+        action="store_true",
+        help="with --graded: run the held-back seeds instead, to confirm committed results",
+    )
+    evaluate.add_argument(
         "--concurrent-baselines",
         action="store_true",
         help="run the main scenarios with a concurrent queue and FIFO on the shared executor,"
@@ -566,11 +583,39 @@ def _eval_llm(args: argparse.Namespace) -> int:
     return 0
 
 
+def _graded(args: argparse.Namespace) -> int:
+    from impetus.eval import graded, stress  # only when evaluating
+    from impetus.eval.policies import GRADED_POLICIES
+
+    if args.held_back:
+        seeds, name = stress.HELD_BACK_SEEDS, "graded-selection-held-back.md"
+        title, command = "Graded selection: held-back seeds", "impetus eval --graded --held-back"
+    else:
+        seeds, name = stress.PRIMARY_SEEDS, "graded-selection-results.md"
+        title, command = "Graded selection: results", "impetus eval --graded"
+    output = args.output or Path("docs") / name
+    output.parent.mkdir(parents=True, exist_ok=True)
+    report = graded.evaluate(list(seeds), GRADED_POLICIES)
+    output.write_text(graded.render(report, title=title, command=command))
+    print(f"wrote {output}")
+    return 0
+
+
 def _eval(args: argparse.Namespace) -> int:
     if args.plots is not None:
         return _plots(args)
     if args.concurrent_baselines:
         return _concurrent_baselines(args)
+    if args.graded:
+        return _graded(args)
+    if args.principles:
+        from impetus.eval import principles  # only when evaluating
+
+        output = args.output or Path("docs/principles-results.md")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(principles.render(principles.evaluate()))
+        print(f"wrote {output}")
+        return 0
     if args.third_workflow or args.milestone_domains:
         from impetus.eval import milestone, third  # only when evaluating
 

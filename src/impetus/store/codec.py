@@ -39,6 +39,7 @@ from impetus.core.records import (
     Objective,
     Outcome,
     OutcomeStatus,
+    Proposal,
     Provenance,
     WakeAt,
     WakeCondition,
@@ -333,6 +334,34 @@ def decode_budgets(data: JSON) -> dict[ObjectiveId, Budget]:
     return {ObjectiveId(k): decode_budget(v) for k, v in data.items()}
 
 
+def encode_proposal(proposal: Proposal) -> JSON:
+    return {
+        "objective_id": proposal.objective_id,
+        "target_outcome": proposal.target_outcome,
+        "proposed_by": proposal.proposed_by,
+        "evidence": [encode_evidence(e) for e in proposal.evidence],
+        "success_check": proposal.success_check,
+        "expected_benefit": proposal.expected_benefit,
+        "required_capability": proposal.required_capability,
+        "estimated_cost": encode_usage(proposal.estimated_cost),
+        "unlocks": sorted(proposal.unlocks),
+    }
+
+
+def decode_proposal(data: JSON) -> Proposal:
+    return Proposal(
+        objective_id=ObjectiveId(data["objective_id"]),
+        target_outcome=data["target_outcome"],
+        proposed_by=data["proposed_by"],
+        evidence=tuple(decode_evidence(e) for e in data["evidence"]),
+        success_check=data["success_check"],
+        expected_benefit=data["expected_benefit"],
+        required_capability=data["required_capability"],
+        estimated_cost=decode_usage(data["estimated_cost"]),
+        unlocks=frozenset(data["unlocks"]),
+    )
+
+
 def encode_alternative(alternative: Alternative) -> JSON:
     return {
         "subject": alternative.subject,
@@ -423,13 +452,20 @@ def decode_goal(data: JSON) -> Goal:
 
 
 def encode_snapshot(snapshot: Snapshot) -> JSON:
-    """The snapshot's records, without ``taken_at``: equal states encode equally."""
-    return {
+    """The snapshot's records, without ``taken_at``: equal states encode equally.
+
+    Attempt starts are included only when there are some, so a snapshot without
+    them encodes (and is identified) exactly as before they were recorded.
+    """
+    encoded: JSON = {
         "objectives": [
             encode_objective(o) for o in sorted(snapshot.objectives.values(), key=lambda o: o.id)
         ],
         "goals": [encode_goal(g) for g in sorted(snapshot.goals.values(), key=lambda g: g.id)],
     }
+    if snapshot.started:
+        encoded["started"] = {g: encode_time(at) for g, at in sorted(snapshot.started.items())}
+    return encoded
 
 
 def decode_snapshot(data: JSON, *, taken_at: datetime) -> Snapshot:
@@ -437,6 +473,7 @@ def decode_snapshot(data: JSON, *, taken_at: datetime) -> Snapshot:
         taken_at=taken_at,
         objectives=[decode_objective(o) for o in data["objectives"]],
         goals=[decode_goal(g) for g in data["goals"]],
+        started={GoalId(g): decode_time(at) for g, at in data.get("started", {}).items()},
     )
 
 

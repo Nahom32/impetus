@@ -38,6 +38,9 @@ class Urgency:
     consequence: str
     step: timedelta = timedelta(0)
     """How long the work itself is estimated to take, read from its cost."""
+    left: timedelta | None = None
+    """Time to the deadline; None without a deadline. With ``slack``, it gives the
+    work judged against it: ``left - slack``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,8 +69,8 @@ class UrgencyEstimator:
         slack = left - duration
         if not duration:
             if left <= self.margin:
-                return Urgency(Threat.THREATENED, slack, f"is due in {span(left)}", step)
-            return Urgency(Threat.NONE, slack, f"{span(left)} to the deadline", step)
+                return Urgency(Threat.THREATENED, slack, f"is due in {span(left)}", step, left)
+            return Urgency(Threat.NONE, slack, f"{span(left)} to the deadline", step, left)
         takes = f"takes {span(duration)}"
         if slack < timedelta(0):
             return Urgency(
@@ -76,6 +79,7 @@ class UrgencyEstimator:
                 f"{takes} but only {span(left)} remain before the deadline;"
                 " it cannot finish in time",
                 step,
+                left,
             )
         if slack <= self.margin:
             return Urgency(
@@ -84,8 +88,9 @@ class UrgencyEstimator:
                 f"{takes} and the deadline is in {span(left)};"
                 f" delaying it by more than {span(slack)} jeopardizes delivery",
                 step,
+                left,
             )
-        return Urgency(Threat.NONE, slack, f"{takes}, {span(left)} to the deadline", step)
+        return Urgency(Threat.NONE, slack, f"{takes}, {span(left)} to the deadline", step, left)
 
 
 def span(delta: timedelta) -> str:

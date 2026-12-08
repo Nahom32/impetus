@@ -10,6 +10,7 @@ import sqlite3
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from impetus.core.clock import SystemClock
@@ -22,6 +23,7 @@ from impetus.core.ids import (
     ObjectiveId,
     SnapshotId,
 )
+from impetus.core.ids import attempt_id as attempt_of
 from impetus.core.lifecycle import ClosureReason, GoalState
 from impetus.core.protocols import Clock, ConflictError, StoreError
 from impetus.core.records import (
@@ -59,7 +61,22 @@ def _load_snapshot(conn: sqlite3.Connection, clock: Clock) -> Snapshot:
         codec.decode_objective(codec.loads(row["body"]))
         for row in conn.execute("SELECT body FROM objectives")
     ]
-    return Snapshot(taken_at=clock.now(), objectives=objectives, goals=_load_goals(conn))
+    goals = _load_goals(conn)
+    return Snapshot(
+        taken_at=clock.now(), objectives=objectives, goals=goals, started=_active_start(conn, goals)
+    )
+
+
+def _active_start(conn: sqlite3.Connection, goals: list[Goal]) -> dict[GoalId, datetime]:
+    """When the active goal's current attempt was dispatched, from its request."""
+    active = next((g for g in goals if g.state is GoalState.ACTIVE and g.attempts), None)
+    if active is None:
+        return {}
+    row = conn.execute(
+        "SELECT requested_at FROM pending_dispatches WHERE attempt_id = ?",
+        (attempt_of(active.id, active.attempts),),
+    ).fetchone()
+    return {} if row is None else {active.id: codec.decode_time(row["requested_at"])}
 
 
 def _load_goals(conn: sqlite3.Connection, goal_id: GoalId | None = None) -> list[Goal]:
@@ -180,6 +197,7 @@ def _decode_decision(row: sqlite3.Row) -> Decision:
         objective_id=None if objective_id is None else ObjectiveId(objective_id),
         alternatives=tuple(codec.decode_alternative(a) for a in codec.loads(row["alternatives"])),
         snapshot_id=None if snapshot_id is None else SnapshotId(snapshot_id),
+        proposals=tuple(codec.decode_proposal(p) for p in codec.loads(row["proposals"])),
     )
 
 
@@ -351,8 +369,8 @@ class SQLiteUnitOfWork:
         with _constraints():
             conn.execute(
                 "INSERT INTO decisions (id, trigger_id, action, goal_id, objective_id,"
-                " decided_at, rationale, budgets, alternatives, snapshot_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " decided_at, rationale, budgets, alternatives, snapshot_id, proposals)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     decision.id,
                     decision.trigger,
@@ -364,6 +382,7 @@ class SQLiteUnitOfWork:
                     codec.dumps(codec.encode_budgets(decision.budgets)),
                     codec.dumps([codec.encode_alternative(a) for a in decision.alternatives]),
                     decision.snapshot_id,
+                    codec.dumps([codec.encode_proposal(p) for p in decision.proposals]),
                 ),
             )
 
@@ -517,6 +536,11 @@ class SQLiteGoalStore:
                 conn.execute("SELECT 1 FROM events WHERE id = ?", (event_id,)).fetchone()
                 is not None
             )
+
+    def event(self, event_id: EventId) -> Event | None:
+        with self._read() as conn:
+            row = conn.execute("SELECT body FROM events WHERE id = ?", (event_id,)).fetchone()
+        return None if row is None else codec.decode_event(codec.loads(row["body"]))
 
     def decisions(self) -> Sequence[Decision]:
         with self._read() as conn:

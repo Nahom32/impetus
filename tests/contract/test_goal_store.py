@@ -1,5 +1,6 @@
 """The GoalStore contract, run against every implementation."""
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -313,6 +314,17 @@ def test_has_event_sees_only_committed_events(store: GoalStore) -> None:
     assert not store.has_event(EventId("evt_2"))
 
 
+def test_an_event_can_be_read_back_by_its_id(store: GoalStore) -> None:
+    recorded = event(goal_id=A)
+    assert store.event(EventId("evt_1")) is None
+    with store.transaction() as uow:
+        uow.record_event(recorded)
+        with pytest.raises(StoreError, match="unit of work"):
+            store.event(EventId("evt_1"))
+    assert store.event(EventId("evt_1")) == recorded
+    assert store.event(EventId("evt_2")) is None
+
+
 def test_events_for_a_goal_in_recording_order(store: GoalStore) -> None:
     with store.transaction() as uow:
         uow.record_event(event("evt_2", goal_id=A))
@@ -508,6 +520,31 @@ def test_failed_transaction_leaves_no_dispatch(store: GoalStore) -> None:
     assert store.pending_dispatches() == []
     assert store.decisions() == []
     assert store.snapshot().goal(A).state is GoalState.CANDIDATE
+
+
+def test_a_snapshot_records_when_the_active_attempt_started(store: GoalStore) -> None:
+    seeded(store, "a", "b")
+    assert store.snapshot().started == {}
+    later = replace(dispatch(2), requested_at=NOW + timedelta(minutes=40))
+    with store.transaction() as uow:
+        active = walk(uow, uow.snapshot().goal(A), GoalState.READY, GoalState.ACTIVE)
+        uow.save_goal(replace(active, attempts=2))
+        uow.record_decision(decision())
+        uow.enqueue_dispatch(dispatch(1))  # an earlier attempt
+        uow.enqueue_dispatch(later)  # the current one
+        uow.enqueue_dispatch(dispatch(1, goal_id=B))  # another goal's, not active
+    snapshot = store.snapshot()
+    assert snapshot.started == {A: NOW + timedelta(minutes=40)}
+    assert snapshot.started_at(A) == NOW + timedelta(minutes=40)
+    assert snapshot.started_at(B) is None
+
+
+def test_no_start_is_recorded_without_the_attempts_dispatch_request(store: GoalStore) -> None:
+    seeded(store, "a")
+    with store.transaction() as uow:
+        active = walk(uow, uow.snapshot().goal(A), GoalState.READY, GoalState.ACTIVE)
+        uow.save_goal(replace(active, attempts=1))
+    assert store.snapshot().started == {}
 
 
 def test_pending_dispatches_in_request_order(store: GoalStore) -> None:

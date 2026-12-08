@@ -284,12 +284,21 @@ class GoalStore(Protocol):
         """Whether an event with this ID has been recorded (and committed)."""
         ...
 
+    def event(self, event_id: EventId) -> Event | None:
+        """The recorded (and committed) event with this ID, e.g. a decision's trigger."""
+        ...
+
     def decisions(self) -> Sequence[Decision]:
         """All recorded decisions, oldest first."""
         ...
 
     def load_snapshot(self, snapshot_id: SnapshotId) -> Snapshot | None:
-        """A recorded snapshot, as of when it was first recorded."""
+        """A recorded snapshot, as of when it was first recorded.
+
+        Snapshots are stored by content, so a state seen again later keeps the
+        time it was first recorded. A decision depends on its own time: to see a
+        decision's state as it was decided, use ``trace.at_decision_time``.
+        """
         ...
 
     def events_for(self, goal_id: GoalId) -> Sequence[Event]:

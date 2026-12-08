@@ -1,5 +1,5 @@
-"""Every decision is recorded with the state it was made from and the budgets
-as they stood."""
+"""Every decision is recorded with the state it was made from, the budgets as
+they stood, and the proposals it was given."""
 
 from datetime import timedelta
 
@@ -58,6 +58,7 @@ def test_a_decision_cites_the_state_it_was_made_from(store: GoalStore) -> None:
     )
     assert dict(recorded.budgets) == {OBJ: before.objective(OBJ).budget}
     assert all(a.urgency for a in recorded.alternatives)
+    assert recorded.proposals == (urgent,)
 
 
 def test_decisions_on_an_unchanged_state_share_a_snapshot(store: GoalStore) -> None:

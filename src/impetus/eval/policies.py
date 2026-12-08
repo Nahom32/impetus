@@ -20,11 +20,12 @@ when they stop.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from impetus.arbiter.candidates import Candidate, Waiting
-from impetus.arbiter.ranking import Assessed
+from impetus.arbiter.graded import DiscreteInformed, GradedScorer, GradedSwitching, Guarded
+from impetus.arbiter.ranking import Assessed, ScoreRanker
 from impetus.arbiter.selection import Selection, Stop, has_work
 from impetus.arbiter.switching import Switch, SwitchingPolicy
 from impetus.core.clock import ManualClock
@@ -204,6 +205,61 @@ workflow (``docs/lookahead-third-workflow.md``); an option, not the default."""
 VARIANTS: Mapping[str, Selection] = {"impetus (strict switching)": STRICT_SWITCHING}
 """Declared variants of impetus, tested after the main experiment and reported
 beside it (``docs/goal-selection-experiment.md``), never in place of it."""
+
+
+# ---------------------------------------------------------- graded selection
+
+AS_RUN_GUARDED = Selection(
+    switching=Guarded(SwitchingPolicy(slack_alone_interrupts=True)), lookahead=False
+)
+"""Discrete form, current inputs: impetus's own ranking and switching (less
+slack alone interrupts), with the deadline guard (``docs/graded-selection.md``)."""
+
+DISCRETE_INFORMED = Selection(switching=DiscreteInformed(), lookahead=False)
+"""Discrete form, plus progress and arousal: a two-level switching threshold
+(strict late in a step when nothing else is threatened, eager otherwise)."""
+
+GRADED_URGENCY = Selection(
+    ranker=ScoreRanker(GradedScorer()),
+    switching=Guarded(SwitchingPolicy(slack_alone_interrupts=True)),
+    lookahead=False,
+)
+"""Graded form, current inputs: ranking by graded value within priority;
+switching as ``AS_RUN_GUARDED``."""
+
+GRADED_FULL = Selection(
+    ranker=ScoreRanker(GradedScorer()), switching=GradedSwitching(), lookahead=False
+)
+"""Graded form, plus progress and arousal: ranking by graded value, and a
+continuous switching threshold."""
+
+SWITCH_MARGIN_ZERO = Selection(
+    switching=SwitchingPolicy(slack_alone_interrupts=True, wait_margin=timedelta(0)),
+    lookahead=False,
+)
+"""Impetus with the switch margin at zero: less slack alone interrupts only if
+waiting for the active step would leave the challenger no slack."""
+
+GRADED_CELLS: Mapping[str, Selection] = {
+    "discrete, current inputs": AS_RUN_GUARDED,
+    "discrete, informed": DISCRETE_INFORMED,
+    "graded, current inputs": GRADED_URGENCY,
+    "graded, informed": GRADED_FULL,
+}
+"""The four cells of the pre-registered comparison (``docs/graded-selection.md``):
+form (discrete, graded) by information (current inputs; plus progress and
+arousal). All have the deadline guard and no lookahead."""
+
+GRADED_REFERENCES: Mapping[str, Selection] = {
+    "impetus as it is": AS_RUN,
+    "strict switching": STRICT_SWITCHING,
+    "lookahead": LOOKAHEAD,
+    "switch margin 0": SWITCH_MARGIN_ZERO,
+}
+"""Reported beside the cells, not part of the comparison's bar."""
+
+GRADED_POLICIES: Mapping[str, Selection] = {**GRADED_CELLS, **GRADED_REFERENCES}
+"""Everything the graded-selection test runs; never part of ``POLICIES``."""
 
 
 def systems(

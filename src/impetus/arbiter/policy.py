@@ -32,7 +32,15 @@ from dataclasses import dataclass
 from impetus.arbiter.admission import admit
 from impetus.arbiter.candidates import Waiting, gather
 from impetus.arbiter.ranking import Assessed, Ranker, RuleRanker
-from impetus.arbiter.selection import RuleStopping, Stop, Stopping, Switching
+from impetus.arbiter.selection import (
+    ContextualSwitching,
+    RuleStopping,
+    Stop,
+    Stopping,
+    SwitchContext,
+    Switching,
+    progress,
+)
 from impetus.arbiter.switching import Switch, SwitchingPolicy
 from impetus.arbiter.urgency import Threat, UrgencyEstimator, remaining_for
 from impetus.core.ids import DecisionId, GoalId, ObjectiveId, new_decision_id, new_goal_id
@@ -163,7 +171,11 @@ class RuleArbiter:
             return _alongside(alongside, active)
         if best is active:
             return _Choice(DecisionAction.CONTINUE, f"continue {_describe(best)}", active)
-        switch = self._switching.decide(active, best)
+        if isinstance(self._switching, ContextualSwitching):
+            ctx = SwitchContext(snapshot.taken_at, tuple(ranked), progress(active, snapshot))
+            switch = self._switching.decide_in(active, best, ctx)
+        else:
+            switch = self._switching.decide(active, best)
         if switch.switch:
             return _Choice(DecisionAction.DISPATCH, switch.reason, best, switch=switch)
         if working and alongside is not None:
