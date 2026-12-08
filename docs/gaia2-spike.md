@@ -223,17 +223,50 @@ later, after their calls began failing.
 - Tokens weren't recorded: ARE's traces hold zeros, and these runs were in
   separate processes, out of the callback's reach.
 
+## Notified methods on the pilot's splits
+
+Counted with `integrations/gaia2/tools/count_notified.py`, which reads only each
+event's structure (its type, app class and method), never arguments or task
+text. An environment event reaches the agent as a notification if its method is
+listed for its app's class at level MEDIUM, which ARE's runner uses.
+
+| | Adaptability | Time |
+|---|---|---|
+| Scenarios | 160 | 160 |
+| With mid-task environment events | 160 | 137 |
+| Environment events | 380 | 490 |
+| Notified at MEDIUM | **370 (97%)** | **355 (72%)** |
+| Silent | 10 | 135 |
+| Scenarios with only silent events | 3 | **29** |
+| Scenarios with no environment events | 0 | 23 |
+| Follow-up messages from the user | 0 | 0 |
+
+- **Notified methods:** in both splits, new messages
+  (`MessagingAppV2.create_and_add_message`), email replies and new emails
+  (`EmailClientV2.reply_to_email_from_user`, `create_and_add_email`,
+  `send_email_to_user_only`), calendar events added or removed by attendees,
+  and cancelled orders and rides.
+- **Silent methods:** in time, mostly changes to what the apps offer
+  (`Shopping.add_item_to_product` 44, `RentAFlat.add_new_apartment` 37,
+  `Shopping.update_item` 16, `RentAFlat.update_apartment` 8,
+  `Shopping.add_product` 8, `CityApp.update_crime_rate` 8, and others); in
+  adaptability, ride-status and item updates (10 in all).
+- **What it means for the pilot.** In adaptability, impetus would be told of
+  nearly every change, so its role is deciding when to wait, resume or switch on
+  notifications. In time, 29 scenarios change the world only silently and 23 not
+  at all: the agent has to check or act at the right moment with nothing to
+  prompt it, which is where impetus's timers and deadlines come in, not
+  notifications. The pre-registration should treat the two splits separately.
+
 ## Still open
 
 1. **A sandbox quirk.** Both models hit an ARE file-path error when downloading
    the tutorial email's attachment into the sandbox file system (`music.pdf`:
    "No such file or directory"). It didn't decide either result, but the pilot
    should know about it.
-2. **Notified methods on the pilot's splits**, counted mechanically, as part of
-   the pre-registration.
-3. **The pilot's runner**: `are-benchmark run -d` on local files per split, or
+2. **The pilot's runner**: `are-benchmark run -d` on local files per split, or
    a small runner of our own, with token counting built in.
-4. **The pilot's models.** MiniMax M3 can no longer be run live, so the pilot
+3. **The pilot's models.** MiniMax M3 can no longer be run live, so the pilot
    has to name the models it uses, and say how they relate to the paper's.
 
 ## Reproducing
