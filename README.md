@@ -155,10 +155,11 @@ already known, and where interrupted work left off), and the host reports back.
 ```python
 from impetus.plugin import AttemptId, Brief, HostExecutor, HostJob, JobId
 
+
 class MyHarnessHost:
-    def submit(self, brief: Brief) -> JobId: ...                  # start a job, return promptly
-    def lookup(self, attempt_id: AttemptId) -> HostJob | None: ... # must survive restarts
-    def updates(self) -> list[HostJob]: ...                       # jobs that changed
+    def submit(self, brief: Brief) -> JobId: ...  # start a job, return promptly
+    def lookup(self, attempt_id: AttemptId) -> HostJob | None: ...  # must survive restarts
+    def updates(self) -> list[HostJob]: ...  # jobs that changed
     def cancel(self, attempt_id: AttemptId, reason: str) -> bool: ...  # optional
 ```
 
