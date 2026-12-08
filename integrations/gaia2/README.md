@@ -36,6 +36,15 @@ Run them with the environment's Python, from the repository root.
       --config execution --out local-gaia2
   ```
 
+- **`tools/count_notified.py`** counts which mid-task environment events ARE
+  would notify the agent of, per split, from the files `prepare_split.py`
+  writes. It reads only each event's type, app and method, never task text.
+
+  ```sh
+  integrations/gaia2/.venv/bin/python integrations/gaia2/tools/count_notified.py \
+      --root local-gaia2 --config adaptability --config time
+  ```
+
 - **`tools/count_tokens.py`** runs one of ARE's tools and counts the tokens of
   every model call. ARE records zero tokens for the `local` model provider, so
   this is how runs are costed. Use `--executor_type thread` with
