@@ -1434,6 +1434,142 @@ tickets it reads ``switching from `diagnose the problem from the logs' to
 `diagnose the problem from the logs'\,''; the decision records the goal, so
 the objective can be recovered, but the text alone is ambiguous.
 
+% =================================================================== 5b
+\section{Graded Selection: A Pre-Registered Negative Result}
+\label{sec:graded}
+
+MetaMo \cite{goertzel2025metamo} and OpenPsi \cite{goertzel2025openpsi}
+describe motivation as continuous quantities: urgencies that rise smoothly with
+pressure, modulators such as arousal, and thresholds that shift with them.
+\impetus{}'s rules are discrete: tiers of threat and slack, and a fixed switching
+margin. We asked two questions. Does \impetus{}, as it stands, satisfy MetaMo's
+principles? And would a graded form of its rules, with matching shapes rather
+than MetaMo's exact equations, choose work better?
+
+\subsection{Conformance to MetaMo's principles}
+\label{sec:principles}
+
+We restated each of MetaMo's five principles as a property of \impetus{}'s
+recorded decisions and checked it over the main suite and the four held-out
+workflows (31 scenarios, 564 decisions), changing nothing about \impetus{}'s
+behaviour. Every property held. Deciding again with the proposals in reverse
+order gave the same decision (modular appraisal and decision); the recorded
+snapshot was what each decision saw, and a separately built arbiter replayed
+every decision from the store alone (reciprocal state simulation); each of 47
+objectives in multi-objective scenarios delivered the same verdict run together
+as alone, only later (parallel compositionality); there were no switch-backs in
+31 switches (homeostatic stability); and no objective's priority changed across
+the snapshots its decisions saw (incremental objective embodiment). Several hold
+by construction: decisions cite their snapshots, and the arbiter is a function
+of the snapshot.
+
+\subsection{Design}
+
+The test was pre-registered before any code was written
+(\code{docs/graded-selection.md}). Its 2$\times$2 design crosses \emph{form}
+(discrete, graded) with \emph{information} (\impetus{}'s current inputs, or
+those plus two more: the share of the active step done, \emph{progress}, and
+the most urgent other objective, \emph{arousal}). All four cells share a
+deadline guard (never switch to work whose estimated step would itself miss the
+deadline) and no lookahead.
+
+\paragraph{Graded form.} For a candidate with work $W$ left against time $T$ to
+its deadline, pressure is $p = W/T$ and urgency
+$u = \sigma\bigl(k(p - p_0)\bigr)$, with $k = 8$ and $p_0 = 0.8$. Within a
+priority, candidates rank by value
+$V = w_u u + w_l \cdot \text{unlocks} - w_c \cdot \text{cost share}$, with
+$w_u = 1$, $w_l = 0.1$, and $w_c = 0.2$. A challenger interrupts when its value
+leads the active goal's by more than
+$\theta = \text{clip}(\theta_0 + \theta_p \pi - \theta_a A,\ 0,\ 0.5)$, where
+$\pi$ is progress, $A$ arousal, $\theta_0 = 0.15$, $\theta_p = 0.30$, and
+$\theta_a = 0.25$. The \emph{discrete informed} cell uses the same two inputs
+in a two-level threshold: strict late in a step when nothing else is
+threatened, eager otherwise. Every parameter was declared before the run, and
+none was tuned after.
+
+\paragraph{Stress suite.} The held-out workflows are at a ceiling for this
+question: \impetus{} is valid in all of them, durations are exact, and they
+were written around its rules. A generator therefore builds scenarios near the
+rules' thresholds, on the editorial and casework packs: 3 to 6 objectives
+arriving within six hours, 20\% at priority~2, deadlines 1.2 to 4 times the
+estimated work, and actual durations off the estimates by 10\% to 50\% either
+way; the agent sees only the estimates. Seeds 0--299 are the primary set and
+1000--1099 are held back, run only after the primary results were committed.
+The 23 held-out scenarios are rerun as a regression check.
+
+\paragraph{Measures and the bar.} A switch is \emph{unwarranted} unless the
+challenger has higher priority or, with actual durations, finishing the active
+step first would have made it miss its deadline. A \emph{missed opportunity}
+is a decision that kept the active goal when switching would have saved an
+objective's deadline. Graded wins if graded informed makes at least 10\% fewer
+unwarranted switches than discrete informed, with the 95\% paired bootstrap
+interval of the difference below zero, misses no more deadlines, and loses no
+held-out scenario that \impetus{} wins.
+
+\subsection{Results}
+
+\begin{table}[t]
+\centering\small
+\caption{Graded selection on 300 primary stress scenarios (1342 objectives). \emph{Unwarr.}: unwarranted switches; \emph{Missed opp.}: missed opportunities; \emph{Held-out}: valid runs of 23. The four cells first, then references.}
+\label{tab:graded}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l *{4}{>{\centering\arraybackslash}X}@{}}
+\toprule
+Policy & Missed & Unwarr. & Missed opp. & Held-out \\
+\midrule
+Discrete, current & 196 & 190 & 204 & 23 \\
+Discrete, informed & \textbf{194} & 160 & 204 & \textbf{23} \\
+Graded, current & 306 & 135 & 297 & 18 \\
+Graded, informed & 290 & 27 & 293 & 18 \\
+\midrule
+\impetus{} (default) & 196 & 190 & 204 & 23 \\
+Strict & 257 & 9 & 262 & 18 \\
+Lookahead & 221 & 66 & 289 & 21 \\
+Switch margin 0 & 206 & 75 & 218 & 23 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Graded does not win.} Graded informed made 83\% fewer unwarranted
+switches than discrete informed (27 against 160; mean difference per scenario
+$-0.44$, 95\% interval $[-0.53, -0.36]$), but missed half again as many
+deadlines (290 against 194) and lost five held-out scenarios that \impetus{}
+wins (\cref{tab:graded}). The held-back seeds gave the same outcome: 13 against
+65 unwarranted switches, 113 against 81 missed deadlines. Neither declared
+alternative held either: ``information wins'' needed both informed cells to
+beat the guarded default, and graded informed does not. By the
+pre-registered rules the outcome is that neither helps, and nothing is adopted.
+
+\paragraph{The predictions.} We expected information to matter more than form,
+and form to make little difference. Of five predictions, two failed, two held
+in half, and one held. Discrete informed cut unwarranted switches by 16\%
+(17\% on the held-back seeds), short of the predicted 20\%, with deadlines
+unchanged to within one or two. Graded informed differed from discrete
+informed by 70\% of the default's unwarranted switches, not under 10\%: form
+mattered a great deal, against deadlines. Graded urgency alone, which keeps
+the discrete switching, missed 110 more deadlines than the guarded default. As
+predicted, estimate errors caused misses in every cell: objectives whose work
+ran long were 53\% of the suite but 72--74\% of the misses.
+
+\paragraph{Why graded loses deadlines.} Within a priority, the discrete ranker
+orders by slack, close to earliest deadline first, the classic way to meet
+deadlines on one machine \cite{liu1973scheduling}. Graded urgency is nearly flat
+below $p_0$ ($u = 0.02$ at $p = 0.3$), so while every objective has room, the
+unlocks and cost terms decide the order and slack does not. Replaying graded
+urgency's rankings on 60 seeds, the two rankers chose different objectives in
+154 of 720 rankings, and graded chose the one with more slack in 146 of them.
+An objective's urgency rises only once its slack is nearly gone, and with
+estimates up to 50\% short, a late start often misses. The continuous
+threshold then makes graded informed more reluctant to switch still, much as
+strict switching is.
+
+\paragraph{What it shows.} Cutting unwarranted switches is not by itself the
+goal: every policy that cut them sharply (graded informed, strict switching)
+paid in deadlines, and the only one that cut them without doing so, discrete
+informed, cut them modestly. A graded urgency that keeps slack order where the
+sigmoid is flat is a natural next hypothesis; it would need its own
+pre-registration and fresh seeds.
+
 % =================================================================== 6
 \section{Discussion}
 \label{sec:discussion}
@@ -1582,7 +1718,12 @@ workflow that had not shaped it, and each missed deadlines there; the original,
 eager rule, valid in all twenty-three held-out scenarios, including the
 original two domains once they model an agent with one foreground, remains
 the default. The gains concentrate where agents are most fragile: long
-tasks with independent jobs, conflicting evidence, binding budgets, and crashes.
+tasks with independent jobs, conflicting evidence, binding budgets, and crashes. A graded form of the
+selection rules, in the shape of MetaMo's and OpenPsi's continuous urgencies,
+did not improve on them: it avoided most unwarranted switches but missed more
+deadlines, because a flat urgency curve gives up earliest-deadline order while
+there is still room; \impetus{} as it stands already satisfies MetaMo's five
+principles.
 
 Future work will (i)~add independent judges and further models, with more
 samples where spreads are wide; (ii)~improve interpretation of noisy text and
@@ -1668,6 +1809,12 @@ uv run impetus eval --third-workflow \
     --output docs/lookahead-third-results.md
 uv run impetus eval --milestone-domains \
     --output docs/milestone1-domains-results.md
+uv run impetus eval --principles \
+    --output docs/principles-results.md
+uv run impetus eval --graded \
+    --output docs/graded-selection-results.md
+uv run impetus eval --graded --held-back \
+    --output docs/graded-selection-held-back.md
 uv run impetus eval \
     --plots docs/report/figures
 \end{verbatim}
@@ -1698,8 +1845,10 @@ and its pre-registration, with every amendment and both simulation runs, in
 \code{docs/goal-selection-experiment.md}; the fresh workflow's, with its
 declared fix, in \code{docs/strict-switching-confirmation.md}; and the third
 workflow's, with both runs and the core fixes, in
-\code{docs/lookahead-third-workflow.md}; and the test in the original
-domains, in \code{docs/milestone1-domains.md}. The replayed evaluation makes 834 MiniMax and 844 Gemini
+\code{docs/lookahead-third-workflow.md}; the test in the original
+domains, in \code{docs/milestone1-domains.md}; and the graded-selection test's,
+with its findings, in \code{docs/graded-selection.md} and
+\code{docs/graded-selection-findings.md}. The replayed evaluation makes 834 MiniMax and 844 Gemini
 model calls and 480 embedding calls.\par}
 
 \end{document}
