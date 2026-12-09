@@ -689,8 +689,8 @@ Setup & Variant & P & R & A & P & R & A & Model calls \\
 \begin{table}[t]
 \centering\small
 \caption{Concurrent baselines on the eight main scenarios: valid deliveries in
-simulation and at Level~2 (21 scenario--samples per model, identical for both
-models), overruns and duplicated jobs in simulation, and hours to deliver three
+simulation (of 8 scenarios, each run once) and at Level~2 (of 21: 7 scenarios
+by 3 samples, per model, identical for both models), overruns and duplicated jobs in simulation, and hours to deliver three
 agreeing runs and the ticket with a crash.}
 \label{tab:concurrent}
 \resizebox{\columnwidth}{!}{%
@@ -698,7 +698,7 @@ agreeing runs and the ticket with a crash.}
 \toprule
  & \multicolumn{2}{c}{Valid} & & & \multicolumn{2}{c}{Hours} \\
 \cmidrule(lr){2-3}\cmidrule(lr){6-7}
-System & Sim. & L2 & Over & Dup. & 3 runs & Ticket, crash \\
+System & Sim. (of 8) & L2 (of 21) & Over & Dup. & 3 runs & Ticket, crash \\
 \midrule
 task queue & 4 & 9 & 4 & 4 & 7.00 & 5.83 \\
 concurrent queue & 4 & 9 & 4 & 9 & 4.50 & 5.42 \\
