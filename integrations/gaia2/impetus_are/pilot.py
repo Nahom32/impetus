@@ -60,6 +60,10 @@ MODELS = {
 RUNS = {"smoke": 1, "pilot": 3}
 TOKEN_CAP = 1_000_000_000
 """Tokens in all (both models, both systems, the judge), as declared."""
+EXCLUDED = {
+    "scenario_universe_27_daamy9": "its task was read before the runs (see Deviations)",
+}
+"""Run as drawn, but reported apart from the analysis (``docs/gaia2-pilot.md``, Deviations)."""
 
 
 def scenarios(local: Path, phase: str, splits: tuple[str, ...] = SPLITS) -> dict[str, list[str]]:
@@ -230,6 +234,8 @@ def report(args: argparse.Namespace) -> int:
         json.loads(line) for line in (root / "runs.jsonl").read_text().splitlines() if line.strip()
     ]
     rows = [r for r in rows if not r["outage"]]
+    apart = [r for r in rows if r["scenario"] in EXCLUDED]
+    rows = [r for r in rows if r["scenario"] not in EXCLUDED]
     lines = [
         f"# Gaia2 pilot: {args.phase} results",
         "",
@@ -279,6 +285,13 @@ def report(args: argparse.Namespace) -> int:
         "Promising: B at least 10 points above A with the interval above zero. "
         "Harm: B more than 5 points below A, or more than 1.5 times A's tokens.",
     ]
+    if apart:
+        lines += ["", "## Reported apart from the analysis", ""]
+        lines += [
+            f"- {r['split']} `{r['scenario']}`, {MODELS[r['model']].name}, {r['system']}: "
+            f"{r['verdicts']} ({EXCLUDED[r['scenario']]})"
+            for r in apart
+        ]
     (root / "report.md").write_text("\n".join(lines) + "\n")
     print(f"wrote {root / 'report.md'}")
     return 0

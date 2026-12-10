@@ -51,3 +51,28 @@ def test_the_bootstrap_interval() -> None:
     low, high = bootstrap([1.0] * 10 + [-1.0] * 10)
     assert low < 0 < high
     assert bootstrap([]) == (0.0, 0.0)
+
+
+def test_a_scenario_read_before_the_runs_is_reported_apart(tmp_path: Path) -> None:
+    from argparse import Namespace
+
+    from impetus_are.pilot import report
+
+    root = tmp_path / "pilot"
+    root.mkdir()
+    base = {"split": "time", "model": "minimax", "outage": False, "total_tokens": 10}
+    rows = [
+        base | {"scenario": s, "system": x, "verdicts": v}
+        for s, x, v in (
+            ("scenario_a", "A", [False]),
+            ("scenario_a", "B", [True]),
+            ("scenario_universe_27_daamy9", "A", [True]),
+            ("scenario_universe_27_daamy9", "B", [False]),
+        )
+    ]
+    (root / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    report(Namespace(out=tmp_path, phase="pilot"))
+    text = (root / "report.md").read_text()
+    table, apart = text.split("## Reported apart from the analysis")
+    assert "| time | MiniMax M3.1 Flash | 1 | 0% | 100% |" in table
+    assert "scenario_universe_27_daamy9" in apart

@@ -11,7 +11,8 @@ a separate commit that says why. Built on
 > Flash as judge) and lists the drawn scenarios. The adapter is written after
 > it. The authors will not run the pilot themselves: it is published so that
 > anyone with the budget can run it exactly as declared and report the result.
-> See [Running the pilot](#running-the-pilot).
+> See [Running the pilot](#running-the-pilot). One deviation since: see
+> [Deviations](#deviations).
 
 ## Question and aim
 
@@ -259,3 +260,23 @@ Runs with a model are not deterministic and cannot be replayed from recordings
 as impetus's own evaluation can. What is committed instead: the scenario IDs
 and dataset revision, every setting above, the adapter's code, and for each
 run its ARE trace, verdict and token totals.
+
+## Deviations
+
+Each made in its own commit, saying why.
+
+1. **`scenario_universe_27_daamy9` (time, pilot) is reported apart from the
+   analysis** (2026-12-10). While drafting the timing scenarios
+   ([`gaia2-timing.md`](gaia2-timing.md)), the authors printed the events,
+   including the task, of the first scenario in the time split's file, to learn
+   Gaia2's event format. That scenario is in the time pilot's draw, so the
+   [contamination](#scenarios) rule was broken for it. The adapter was already
+   written and merged (PR #75) and was not changed afterwards, so nothing was
+   tuned to it; but the rule is what makes the pilot clean, so this scenario
+   is still run, in its drawn place, and its results are reported in their own
+   section of the report, not in the analysis. The time pilot's analysis is over
+   the other 19. `impetus_are.pilot` does this (`EXCLUDED`). The scenarios also
+   printed then were `scenario_universe_22_9pq84p` (time) and
+   `scenario_universe_21_5e0gvz` (adaptability), neither drawn, and
+   `scenario_universe_22_dwshqq` (adaptability), a smoke-test scenario, which is
+   not counted anyway.
