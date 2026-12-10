@@ -126,3 +126,28 @@ def test_the_decisions_are_impetus_s_own_recorded_in_its_store() -> None:
     assert goals == {"wait for: an email from Greg with a pdf": "satisfied", "do_task": "active"}
     dispatched = [d.goal_id for d in store.decisions() if d.action.value == "dispatch"]
     assert len(dispatched) == 2  # impetus dispatched the await, then the work
+
+
+def test_a_yes_is_read_through_markdown_and_punctuation() -> None:
+    from impetus_are.controller import says_yes
+
+    minimax = (
+        "**Yes.**\n\nThe notification confirms a new email arrived from kaianakamura@gaia2mail.com "
+        'with the subject "Friday lunch".'
+    )
+    for reply in (minimax, "yes", "Yes, it has.", "  YES  ", "- Yes"):
+        assert says_yes(reply), reply
+    for reply in ("No.", "**No**, it is from someone else.", "", "Yesterday's email", "Not yet"):
+        assert not says_yes(reply), reply
+
+
+def test_a_bold_yes_lets_the_agent_act_when_the_email_arrives() -> None:
+    class Bold(FakeModel):
+        def __call__(self, messages: list[dict[str, Any]], stop: Any = None) -> tuple[str, Any]:
+            text, meta = super().__call__(messages, stop)
+            return ("**Yes.**" if text == "yes" else text), meta
+
+    made = ImpetusController()
+    made.bind(Bold({"wait_for": ["an email from Greg"], "not_before": None}))
+    assert made.decide(view(START)).kind is Kind.WAIT
+    assert made.decide(view(START + 10, ("New email from Greg",))).kind is Kind.ACT

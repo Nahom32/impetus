@@ -96,10 +96,21 @@ def read_task(model: Model, task: str, now: float) -> dict[str, Any]:
     return {"wait_for": waits, "not_before": not_before}
 
 
+def says_yes(reply: str) -> bool:
+    """Whether a yes/no answer is yes, allowing markdown and punctuation around it.
+
+    MiniMax M3.1 Flash answers ``**Yes.**``; reading only a reply that starts
+    with "yes" missed it in the timing smoke test, and impetus held the agent
+    for an hour (``docs/gaia2-timing-pilot.md``, Deviations).
+    """
+    first = re.match(r"\W*(\w+)", reply)
+    return bool(first) and first.group(1).lower() == "yes"
+
+
 def matcher(model: Model) -> Callable[[str, str], bool]:
     def match(awaited: str, notification: str) -> bool:
         reply = _ask(model, MATCH.format(awaited=awaited, notification=notification))
-        return reply.strip().lower().startswith("yes")
+        return says_yes(reply)
 
     return match
 

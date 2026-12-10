@@ -287,3 +287,9 @@ Each made in its own commit, saying why.
    rejection, so no email could pass. `impetus_are.run` now reads the verdict
    ignoring case, for both systems alike; the judge, its prompts and model are
    unchanged.
+3. **impetus reads a yes through markdown** (2026-12-10). Also found in the
+   timing smoke test: the controller missed MiniMax M3.1 Flash's `**Yes.**` when
+   asking whether a notification is the awaited event, and held the agent for
+   an hour. It now reads the first word ignoring markdown and punctuation. The
+   adapter postdates this protocol, but the change is recorded since it changes
+   system B.

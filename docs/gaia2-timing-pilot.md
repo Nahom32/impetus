@@ -202,3 +202,12 @@ Each made in its own commit, saying why.
    case (`read_verdicts_in_any_case`), for A and B alike. It changes how the
    judge's answer is read, not the judge, its prompts or its model. `run.py`
    was frozen; this is the change.
+2. **impetus reads a yes through markdown** (2026-12-10, after the first smoke
+   test). impetus asks the model whether a notification is the awaited event,
+   and read only a reply starting with "yes". MiniMax M3.1 Flash answers
+   `**Yes.**` (checked with one direct call), so in the smoke test impetus did
+   not recognise Kaia's email in `wait_for_email` and held the agent for its
+   one-hour limit, failing the run. `controller.py` now reads the first word,
+   ignoring markdown and punctuation (`says_yes`). `controller.py` was frozen;
+   this is the change. It affects B only, and fixes a fault in reading the
+   model's answer, not impetus's decisions.
