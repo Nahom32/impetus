@@ -95,6 +95,10 @@ Run with the environment's Python, from the repository root.
 - **`tools/prepare_split.py`** writes a Gaia2 split to local scenario files for
   ARE's local loader (`are-benchmark run -d`), downloading each split once at
   the pinned dataset revision.
+- **`tools/build_timing.py`** writes the eight timing scenarios (draft; see
+  [`docs/gaia2-timing.md`](../../docs/gaia2-timing.md)): small Gaia2-format
+  scenarios on one Gaia2 universe, each testing one timing behaviour, for a
+  test far cheaper than the pilot.
 - **`tools/select_scenarios.py`** draws the pilot's scenarios (seed 20261208:
   5 for the smoke test, 20 for the pilot, per split), reading file names only.
 - **`tools/count_notified.py`** counts which mid-task environment events ARE
