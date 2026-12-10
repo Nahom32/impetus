@@ -11,7 +11,7 @@ a separate commit that says why. Built on
 > Flash as judge) and lists the drawn scenarios. The adapter is written after
 > it. The authors will not run the pilot themselves: it is published so that
 > anyone with the budget can run it exactly as declared and report the result.
-> See [Running the pilot](#running-the-pilot). One deviation since: see
+> See [Running the pilot](#running-the-pilot). Deviations since: see
 > [Deviations](#deviations).
 
 ## Question and aim
@@ -280,3 +280,10 @@ Each made in its own commit, saying why.
    `scenario_universe_21_5e0gvz` (adaptability), neither drawn, and
    `scenario_universe_22_dwshqq` (adaptability), a smoke-test scenario, which is
    not counted anyway.
+2. **ARE's judge reads its verdicts in any case** (2026-12-10). Found in the
+   timing pilot's smoke test ([`gaia2-timing-pilot.md`](gaia2-timing-pilot.md#deviations)):
+   ARE's checkers look for exactly `[[True]]` or `[[Success]]`, Gemini 3.8 Flash
+   (this pilot's judge too) writes `[[true]]`, and an unread answer counts as a
+   rejection, so no email could pass. `impetus_are.run` now reads the verdict
+   ignoring case, for both systems alike; the judge, its prompts and model are
+   unchanged.

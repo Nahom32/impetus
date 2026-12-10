@@ -234,3 +234,23 @@ def test_the_impetus_controller_runs_inside_are_end_to_end(tmp_path: Path) -> No
     # call to read the task, then every step goes ahead as in A.
     assert b["calls"] == a["calls"] + 1
     assert b["decisions"] == {"continue": a["calls"]}
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # ARE's judge modules, on import
+def test_the_judge_reads_a_lowercase_verdict_as_the_verdict() -> None:
+    from are.simulation.validation.prompts import SIGNATURE_CHECKER_TEMPLATES
+    from are.simulation.validation.utils.llm_utils import LLMChecker
+    from impetus_are.run import read_verdicts_in_any_case
+
+    def judge(answer: str) -> LLMChecker:
+        def engine(messages: Any, **kw: Any) -> tuple[str, None]:
+            return f"- Reasoning: ...\n- Evaluation: {answer}", None
+
+        return LLMChecker(engine, SIGNATURE_CHECKER_TEMPLATES, 1, "[[True]]", "[[False]]")
+
+    args = {"agent_action_call": "content: Hi\n\nAurélien", "user_name": "Aurélien LaFleur"}
+    read_verdicts_in_any_case()
+    assert judge("[[true]]")(args) is True  # Gemini 3.8 Flash's form
+    assert judge("[[True]]")(args) is True
+    assert judge("[[false]]")(args) is False
+    assert judge("no verdict")(args) is None

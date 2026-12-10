@@ -190,4 +190,15 @@ The smoke test and the pilot each count their own tokens against the cap.
 
 ## Deviations
 
-None yet. Each is made in its own commit, saying why.
+Each made in its own commit, saying why.
+
+1. **ARE's judge reads its verdicts in any case** (2026-12-10, after the first
+   smoke test). ARE's checkers look for exactly `[[True]]` or `[[Success]]`,
+   and count an answer with neither as a rejection. Gemini 3.8 Flash, the
+   declared judge, writes `[[true]]`, so in the smoke test every email (`send_email`,
+   `reply_to_email`) failed the signature and tone checks whatever the agent
+   wrote, in both systems: calling the checkers directly on a correct reply
+   gave `[[true]]` from both. `impetus_are.run` now reads the verdict ignoring
+   case (`read_verdicts_in_any_case`), for A and B alike. It changes how the
+   judge's answer is read, not the judge, its prompts or its model. `run.py`
+   was frozen; this is the change.
