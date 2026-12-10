@@ -4,7 +4,9 @@ A pre-registered test on the eight timing scenarios
 ([`gaia2-timing.md`](gaia2-timing.md)). It is committed **before** any run with
 a model; any later change is made in a separate commit that says why.
 
-> **Status: binding protocol, not yet run.** About $7 of model calls in all
+> **Status: run on 2026-12-10**; results in
+> [`gaia2-timing-pilot-results.md`](gaia2-timing-pilot-results.md) (not
+> promising for Gemini, harm for MiniMax). Originally: **binding protocol, not yet run.** About $7 of model calls in all
 > ([Budget](#budget)), against about $150 for the Gaia2 pilot
 > ([`gaia2-pilot.md`](gaia2-pilot.md)). Who runs it is not decided here:
 > anyone may, as declared, with `impetus_are.pilot` ([Running it](#running-it)).
@@ -237,3 +239,11 @@ Each made in its own commit, saying why.
    (option 1) over running as frozen and reporting the weakness, because the
    pilot exists to test what impetus is for, and a known reading fault would
    have dominated its result.
+4. **Each run's actions are committed instead of ARE's full traces**
+   (2026-12-10, after the pilot). Step 4 said to commit ARE's traces. Each trace
+   carries the whole Gaia2 universe the scenarios are built on (103 MB for the
+   160 runs), and this repository commits no dataset content. Committed instead,
+   in [`gaia2-timing-pilot-results/`](gaia2-timing-pilot-results/): the ledger,
+   the report, and for every run the agent's actions with their times and
+   arguments, and the judge's verdict and rationale (`actions.jsonl`). The full
+   traces can be regenerated only by rerunning; they were kept locally.
