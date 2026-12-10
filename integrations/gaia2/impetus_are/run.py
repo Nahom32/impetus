@@ -4,7 +4,8 @@ Both systems run ARE's own ``default`` agent with the same settings. For B,
 ARE's ``ARESimulationAgent`` constructor is wrapped, so every agent built during
 the run gets the controller attached to its inner ReAct agent (``hook.attach``)
 once construction is done (the constructor itself resets that agent's engine).
-Nothing else differs.
+Nothing else differs, except one fix to ARE's judge that applies to both
+(``read_verdicts_in_any_case``).
 Every model call's tokens are counted (as ``tools/count_tokens.py`` does), and
 for B, how often the controller chose each decision.
 
@@ -57,6 +58,36 @@ def install(make_controller: Callable[[], Controller]) -> list[ControlledEngine]
     return engines
 
 
+def read_verdicts_in_any_case() -> None:
+    """Make ARE's judge read ``[[true]]`` as ``[[True]]``, for both systems alike.
+
+    ARE's ``LLMChecker`` looks for its success and failure strings exactly
+    (``[[True]]``, ``[[Success]]``), and an answer with neither counts as a
+    rejection. Gemini 3.8 Flash, the declared judge, writes ``[[true]]``, so
+    every email failed the signature and tone checks in the timing smoke test
+    whatever the agent wrote (``docs/gaia2-timing-pilot.md``, Deviations).
+    This changes how the judge's answer is read, not what the judge decides.
+    """
+    from are.simulation.validation.utils.llm_utils import LLMChecker
+
+    def call(self: Any, user_prompt_args: dict[str, str]) -> bool | None:
+        votes = []
+        for _ in range(self.num_votes):
+            response = self.judge(user_prompt_args)
+            if response is None:
+                continue
+            text = response.lower()
+            if self.success_str.lower() in text:
+                votes.append(True)
+            elif self.failure_str.lower() in text:
+                votes.append(False)
+        if not votes:
+            return None
+        return sum(votes) >= len(votes) / 2
+
+    LLMChecker.__call__ = call  # type: ignore[method-assign]
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--system", choices=["A", "B"], required=True)
@@ -70,6 +101,7 @@ def main(argv: list[str]) -> int:
 
     tokens = TokenCounter()
     litellm.completion = tokens.wrap(litellm.completion)  # before ARE imports it
+    read_verdicts_in_any_case()
     engines = install(CONTROLLERS[args.controller]) if args.system == "B" else []
     from are.simulation.benchmark.cli import main as benchmark
 
