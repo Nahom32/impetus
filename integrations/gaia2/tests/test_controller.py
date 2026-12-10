@@ -151,3 +151,18 @@ def test_a_bold_yes_lets_the_agent_act_when_the_email_arrives() -> None:
     made.bind(Bold({"wait_for": ["an email from Greg"], "not_before": None}))
     assert made.decide(view(START)).kind is Kind.WAIT
     assert made.decide(view(START + 10, ("New email from Greg",))).kind is Kind.ACT
+
+
+def test_a_notification_that_could_be_the_awaited_email_lets_the_agent_go_and_check() -> None:
+    from impetus_are.controller import MATCH
+
+    prompt = MATCH.format(awaited="an email from Kaia with the restaurant", notification="x")
+    assert "Could this notification be the awaited event?" in prompt
+    made, _ = controller(
+        {"wait_for": ["an email from Greg with a pdf"], "not_before": None}, keyword="greg@"
+    )
+    made.decide(view(START))
+    arrived = made.decide(view(START + 10, ("Emails: New email received from greg@mail.com",)))
+    assert arrived.kind is Kind.ACT
+    assert "may have arrived" in arrived.note
+    assert "Check it" in arrived.note

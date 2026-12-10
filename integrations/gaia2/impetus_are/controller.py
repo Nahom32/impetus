@@ -61,7 +61,16 @@ MATCH = """Awaited event: {awaited}
 Notification just received:
 {notification}
 
-Does this notification show that the awaited event has happened? Answer yes or no."""
+Notifications are short and often leave out details (an email notification may give only
+the sender's address). Could this notification be the awaited event? Answer yes if it could
+be (for example, it comes from the person or source the event is expected from), even if it
+does not show every detail; answer no if it is clearly something else. Answer yes or no."""
+"""Asks whether a notification *could be* the awaited event, not whether it proves it.
+
+Asking whether it shows the event has happened (the first version) let a cautious
+model answer no to ``New email received from <the awaited sender>``, and impetus held
+the agent for an hour (``docs/gaia2-timing-pilot.md``, Deviations). The agent, told
+to check, then decides from the email itself."""
 
 
 def _text(seconds: float) -> str:
@@ -205,7 +214,9 @@ class ImpetusController:
         parts = []
         if self.host.arrived:
             parts.append(
-                "What this task was waiting for has happened: " + " | ".join(self.host.arrived)
+                "What this task was waiting for may have arrived: "
+                + " | ".join(self.host.arrived)
+                + ". Check it; if it is what the task was waiting for, do the task now."
             )
         if self.plan.not_before is not None and now >= self.plan.not_before:
             parts.append(f"It is now {_text(now)}, the time this task is to be done.")
@@ -215,7 +226,10 @@ class ImpetusController:
                 + "; ".join(self.host.gave_up)
                 + ". Proceed with what you have."
             )
-        return " ".join(parts + (["Do the task now."] if parts else []))
+        timed = self.host.gave_up or (
+            self.plan.not_before is not None and now >= self.plan.not_before
+        )
+        return " ".join(parts + (["Do the task now."] if timed else []))
 
     def _waiting(self) -> str:
         waits = [f"waiting for {w}" for w in self.plan.wait_for]

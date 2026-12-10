@@ -293,3 +293,10 @@ Each made in its own commit, saying why.
    an hour. It now reads the first word ignoring markdown and punctuation. The
    adapter postdates this protocol, but the change is recorded since it changes
    system B.
+4. **impetus asks whether a notification could be the awaited event**
+   (2026-12-10). Also from the timing smoke test
+   ([deviation 3 there](gaia2-timing-pilot.md#deviations)): asked whether
+   `New email received from <the awaited sender>` *shows* the awaited email had
+   arrived, Gemini said no, and impetus held the agent for an hour. The
+   controller now asks whether it *could be* the awaited event, and tells the
+   agent to check. This changes system B for this pilot too.

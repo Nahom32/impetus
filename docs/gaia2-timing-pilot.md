@@ -63,6 +63,8 @@ that differs). Run in this order:
 **Smoke test**: `wait_for_email` and `act_at_a_time`. Unlike the Gaia2 pilot,
 these two stay in the pilot as well, since the authors wrote every scenario and
 there is no unseen set to protect. Smoke results are reported but not counted.
+(Since [deviation 3](#deviations), these two are run in the pilot but left out
+of the analysis against the bar.)
 
 ## Models, judge and settings
 
@@ -211,3 +213,27 @@ Each made in its own commit, saying why.
    ignoring markdown and punctuation (`says_yes`). `controller.py` was frozen;
    this is the change. It affects B only, and fixes a fault in reading the
    model's answer, not impetus's decisions.
+3. **impetus asks whether a notification *could be* the awaited event, and
+   the two smoke scenarios are left out of the bar** (2026-12-10, after the
+   second smoke test). With deviations 1 and 2 in place, 7 of 8 smoke runs
+   passed. The eighth, Gemini with impetus on `wait_for_email`, failed because
+   impetus again held the agent for an hour: Gemini read the task as waiting for
+   "an email from Kaia Nakamura with the restaurant", ARE's notification says
+   only `New email received from kaianakamura@gaia2mail.com`, and asked whether
+   that *shows* the awaited event had happened, Gemini answered `No`
+   (reproduced with direct calls). This is a weakness of the controller's
+   design, not a parsing fault, so fixing it is a change made after seeing a
+   scenario's result. The fix: the controller now asks whether the notification
+   *could be* the awaited event (answer yes when, for example, it comes from the
+   expected person, even without every detail), and its note tells the agent the
+   event *may* have arrived and to check it. It was checked only on the smoke
+   scenario's notification and on an invented unrelated one (both models: yes
+   and no, as intended), not on any counted scenario. Because it was designed
+   after seeing `wait_for_email` fail, **`wait_for_email` and `act_at_a_time` are
+   run and reported but left out of the analysis against the bar**, which is
+   over the other **6** scenarios (the sign-flip test's smallest p with 6 is
+   2/64 ≈ 0.031, so the bar can still be met, by B being ahead on all 6).
+   `controller.py` was frozen; this is the change. The authors chose this
+   (option 1) over running as frozen and reporting the weakness, because the
+   pilot exists to test what impetus is for, and a known reading fault would
+   have dominated its result.
