@@ -27,6 +27,9 @@ ORDER = (
 )
 """Run in this order (the order they are built and listed)."""
 SMOKE = ("scenario_timing_wait_for_email", "scenario_timing_act_at_a_time")
+COUNTED = tuple(s for s in ORDER if s not in SMOKE)
+"""The scenarios the bar is judged on: the smoke scenarios are run but not counted, since
+the controller was changed after seeing one of them fail (deviation 3)."""
 DIGESTS = """
 9bfe56c062ba4b524fdfc244cc45196519b1bf6cdc0f36a7b7a97ae3e1e4135e  act_at_a_time
 b0dd8736026fd5a0b1292627870be056455f24bab6c669b4c2f8a3ade0cbd269  act_at_two_times

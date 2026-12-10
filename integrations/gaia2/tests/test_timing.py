@@ -155,3 +155,33 @@ def test_the_bar() -> None:
     assert timing.verdict(0.25, 0.20, 1.2) == "not promising"
     assert timing.verdict(-0.15, 1.0, 1.0) == "harm"
     assert timing.verdict(0.0, 1.0, 1.0) == "not promising"
+
+
+def test_the_bar_is_over_the_six_scenarios_not_used_in_the_smoke_test(tmp_path: Path) -> None:
+    from argparse import Namespace
+
+    from impetus_are.pilot import report
+
+    assert len(timing.COUNTED) == 6
+    assert not set(timing.COUNTED) & set(timing.SMOKE)
+    root = tmp_path / "timing"
+    root.mkdir()
+    rows = [
+        {
+            "split": "timing",
+            "scenario": s,
+            "model": "minimax",
+            "system": x,
+            # B wins every counted scenario; the smoke scenarios go the other way.
+            "verdicts": [(x == "B") == (s in timing.COUNTED)],
+            "outage": False,
+            "total_tokens": 10,
+        }
+        for s in timing.ORDER
+        for x in "AB"
+    ]
+    (root / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    report(Namespace(out=tmp_path, phase="timing"))
+    text = (root / "report.md").read_text()
+    assert "`wait_for_email` (not counted)" in text
+    assert "| MiniMax M3.1 Flash | 6 | 0% | 100% | +100% | 0.031 | 1.00 | promising |" in text
