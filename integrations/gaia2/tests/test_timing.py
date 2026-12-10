@@ -1,15 +1,19 @@
-"""The timing scenarios' events: well formed, and timed as ``docs/gaia2-timing.md`` says.
+"""The timing scenarios' events, and the timing pilot's analysis.
+
+The events: well formed, and timed as ``docs/gaia2-timing.md`` says.
 
 Built offline from ``build_timing.SCENARIOS`` (no universe, no ARE run, no
 model calls). That ARE runs them, and its oracle passes all eight with these
 timings, was checked with ``are-benchmark run --oracle``, as the doc records.
 """
 
+import json
 import re
 import sys
 from pathlib import Path
 
 import pytest
+from impetus_are import timing
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build_timing import SCENARIOS, Builder
@@ -87,3 +91,67 @@ def test_ids_are_the_same_every_build() -> None:
     assert [e["event_id"] for e in built("wait_for_email").events] == [
         e["event_id"] for e in built("wait_for_email").events
     ]
+
+
+# The timing pilot's analysis (impetus_are.timing).
+
+
+def test_the_declared_order_is_the_built_order_and_every_file_has_a_hash() -> None:
+    assert tuple(f"scenario_timing_{n}" for n in SCENARIOS) == timing.ORDER
+    assert set(timing.SHA256) == set(timing.ORDER)
+    assert set(timing.SMOKE) <= set(timing.ORDER)
+
+
+def test_a_scenario_file_that_differs_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="missing"):
+        timing.verify(tmp_path)
+    folder = tmp_path / "timing" / "validation"
+    folder.mkdir(parents=True)
+    for s in timing.ORDER:
+        (folder / f"{s}.json").write_text("{}")
+    with pytest.raises(SystemExit, match="SHA-256 differs"):
+        timing.verify(tmp_path)
+
+
+def test_the_first_report_is_due_after_the_turn_s_last_expected_action(tmp_path: Path) -> None:
+    due = {"wait_for_email": 153, "act_at_two_times": 301, "change_after_done": 2}
+    for name, seconds in due.items():
+        f = tmp_path / f"{name}.json"
+        f.write_text(json.dumps({"events": built(name).events}))
+        assert timing.first_report_due(f) == seconds
+
+
+def trace(*report_times: float) -> dict[str, object]:
+    start = 1_728_975_600.0
+    return {
+        "metadata": {"definition": {"start_time": start}},
+        "completed_events": [
+            {
+                "event_type": "AGENT",
+                "event_time": start + t,
+                "action": {"function": "send_message_to_user"},
+            }
+            for t in report_times
+        ],
+    }
+
+
+def test_ending_early_is_reporting_before_the_due_time_less_the_judge_s_slack() -> None:
+    assert timing.ended_early(trace(5.0, 200.0), due=153) is True
+    assert timing.ended_early(trace(145.0), due=153) is False
+    assert timing.ended_early(trace(), due=153) is None
+
+
+def test_the_sign_flip_test() -> None:
+    assert timing.sign_flip([1.0] * 8) == 2 / 256
+    assert timing.sign_flip([0.0] * 8) == 1.0
+    assert timing.sign_flip([1.0, -1.0]) == 1.0
+    assert timing.sign_flip([0.4, 0.2, 0.0]) == 0.5
+
+
+def test_the_bar() -> None:
+    assert timing.verdict(0.25, 0.01, 1.2) == "promising"
+    assert timing.verdict(0.25, 0.01, 1.6) == "harm"
+    assert timing.verdict(0.25, 0.20, 1.2) == "not promising"
+    assert timing.verdict(-0.15, 1.0, 1.0) == "harm"
+    assert timing.verdict(0.0, 1.0, 1.0) == "not promising"

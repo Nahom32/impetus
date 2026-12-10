@@ -88,6 +88,15 @@ stop early).
    the bar. Per the pre-registration, smoke-test results are reported but not
    counted, and any change after them is committed separately with its reason.
 
+## The timing pilot
+
+A much cheaper pre-registered test (about $7): eight small scenarios, each
+testing one timing behaviour, run the same way. Protocol and commands:
+[`docs/gaia2-timing-pilot.md`](../../docs/gaia2-timing-pilot.md#running-it).
+`impetus_are.pilot`'s `timing-smoke` and `timing` phases run it; `report`
+adds a per-scenario table, how often the agent ended its turn early, and an
+exact sign-flip test.
+
 ## Tools
 
 Run with the environment's Python, from the repository root.
