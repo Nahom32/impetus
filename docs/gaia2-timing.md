@@ -1,9 +1,10 @@
 # Timing scenarios: a cheap test of *when* the agent acts
 
-**Status: draft.** The scenarios are built and checked for free (below). Nothing
-has been run with a paid model, and no result is claimed. Before any paid run,
-the plan in [Next steps](#next-steps) is to be pre-registered, as the Gaia2
-pilot was ([`gaia2-pilot.md`](gaia2-pilot.md)).
+**Status: built and pre-registered, not yet run.** The scenarios are built and
+checked for free (below). Nothing has been run with a paid model, and no result
+is claimed. The run is pre-registered in
+[`gaia2-timing-pilot.md`](gaia2-timing-pilot.md), which freezes these
+scenarios by their SHA-256.
 
 ## Why
 
@@ -90,11 +91,7 @@ estimate.
 
 ## Next steps
 
-1. **Pre-register** the run: these eight scenarios as built at a fixed commit,
-   both systems, the models, 3 runs each, and what counts as a result. With 8
-   scenarios, an interval like the pilot's would be wide; the plan should say
-   what it can and can't show.
-2. **A runner for the suite**: `impetus_are.pilot` draws 25 scenarios per split,
-   so it needs an option to take all of a suite's scenarios in a fixed order.
-3. **A smoke run** of one scenario per system, to check the cost estimate and
-   that correct behaviour passes the judge.
+1. ~~Pre-register the run.~~ Done: [`gaia2-timing-pilot.md`](gaia2-timing-pilot.md).
+2. ~~A runner for the suite.~~ Done: `impetus_are.pilot`'s `timing-smoke` and
+   `timing` phases.
+3. **The smoke run**, then the pilot, as the pre-registration declares.

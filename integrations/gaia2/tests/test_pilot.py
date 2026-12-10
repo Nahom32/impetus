@@ -14,7 +14,7 @@ LOCAL = os.environ.get("GAIA2_LOCAL")
 
 def test_the_declared_settings() -> None:
     assert SPLITS == ("adaptability", "time")
-    assert RUNS == {"smoke": 1, "pilot": 3}
+    assert RUNS == {"smoke": 1, "pilot": 3, "timing-smoke": 1, "timing": 5}
 
 
 @pytest.mark.skipif(
