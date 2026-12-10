@@ -1,6 +1,7 @@
 # Timing scenarios: a cheap test of *when* the agent acts
 
-**Status: built and pre-registered, not yet run.** The scenarios are built and
+**Status: run.** Results: [`gaia2-timing-pilot-results.md`](gaia2-timing-pilot-results.md)
+(impetus did not raise success; it halved tokens). Earlier: **built and pre-registered.** The scenarios are built and
 checked for free (below). Nothing has been run with a paid model, and no result
 is claimed. The run is pre-registered in
 [`gaia2-timing-pilot.md`](gaia2-timing-pilot.md), which freezes these
